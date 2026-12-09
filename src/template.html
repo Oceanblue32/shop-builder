@@ -159,6 +159,7 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
           <label class="chk"><input type="checkbox" data-layer="notes" checked> Labels</label>
           <label class="chk"><input type="checkbox" data-layer="dims" checked> Dimensions</label>
           <label class="chk"><input type="checkbox" data-layer="zones" checked> Working zones</label>
+          <label class="chk"><input type="checkbox" data-layer="haz" checked> Classified areas around booths</label>
           <label class="chk"><input type="checkbox" data-layer="lines" checked> Conveyor lines</label>
         </div></details>
         <span class="lbl readout" id="toolHint"></span>
@@ -212,6 +213,12 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
   </section>
 
   <section>
+    <h2>Conveyor parts</h2>
+    <p>For each roller-chain loop: chain length in whole pitches, pendant links, sprockets and bearings, counted from the layout.</p>
+    <div id="convParts"></div>
+  </section>
+
+  <section>
     <h2>Equipment and utilities</h2>
     <div class="scroll"><table id="sched"><thead><tr><th>Item</th><th class="n">Footprint</th><th class="n">Height</th><th class="n">Position (x, y)</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
   </section>
@@ -246,6 +253,7 @@ const normS = s => {
   if (R.ramp){ const rp = R.ramp, o = R.openings.find(o => o.wall === 'top' && Math.abs(o.a - rp.x0) < 1 && Math.abs(o.b - rp.x1) < 1);
     if (o){ o.ramp = {depth: rp.depth, rise: rp.rise}; if (o.type === 'open') o.type = 'double'; } delete R.ramp; }
   delete R.doorH;
+  for (const l of s.lines) if (l.kind === 'chain'){ if (!['40','50','60'].includes(l.chain)) l.chain = '40'; if (!(l.every > 0)) l.every = 24; if (!(l.teeth >= 8)) l.teeth = 18; l.pitch = {'40':.5,'50':.625,'60':.75}[l.chain] * l.every; }
   return s; };
 const SAVED = JSON.stringify(normS(JSON.parse(SAVED_RAW)));
 let S = JSON.parse(SAVED);
@@ -364,9 +372,44 @@ const status = t => { $('status').textContent = t; };
 /* ---------- geometry ---------- */
 const pathPts = l => l.closed ? [...l.pts, l.pts[0]] : l.pts;
 const segLen = (a,b) => Math.hypot(b[0]-a[0], b[1]-a[1]);
-const lineLen = l => { const p = pathPts(l); let s = 0; for (let i=1;i<p.length;i++) s += segLen(p[i-1],p[i]); return s; };
+/* roller-chain loops: chain sizes, sprocket pitch radius, and the path with each corner wrapped round its sprocket */
+const CHAIN = {'40':{p:0.5, n:'#40'}, '60':{p:0.75, n:'#60'}, '50':{p:0.625, n:'#50'}};
+const isChain = l => l.kind === 'chain';
+const chainP = l => (CHAIN[l.chain] || CHAIN['40']).p;
+const sprR = l => chainP(l) / (2*Math.sin(Math.PI/(+l.teeth || 18)));
+function chainGeo(l){
+  const pts = l.pts, n = pts.length, R = sprR(l), corners = [], out = [];
+  const idx = l.closed ? [...Array(n).keys()] : [...Array(n).keys()].slice(1, -1);
+  const tan = new Map();
+  for (const i of idx){
+    const P = pts[(i-1+n)%n], V = pts[i], N = pts[(i+1)%n], a = segLen(P,V), b = segLen(V,N); if (!a || !b) continue;
+    const u1 = [(V[0]-P[0])/a, (V[1]-P[1])/a], u2 = [(N[0]-V[0])/b, (N[1]-V[1])/b];
+    const th = Math.acos(Math.max(-1, Math.min(1, u1[0]*u2[0]+u1[1]*u2[1]))); if (th < 0.01) continue;
+    let r = R, tt = r*Math.tan(th/2); const lim = Math.min(a, b)/2; if (tt > lim){ tt = lim; r = tt/Math.tan(th/2); }
+    const bis = [u2[0]-u1[0], u2[1]-u1[1]], bl = Math.hypot(...bis), c = [V[0]+bis[0]/bl*r/Math.cos(th/2), V[1]+bis[1]/bl*r/Math.cos(th/2)];
+    const p1 = [V[0]-u1[0]*tt, V[1]-u1[1]*tt], p2 = [V[0]+u2[0]*tt, V[1]+u2[1]*tt];
+    const a0 = Math.atan2(p1[1]-c[1], p1[0]-c[0]); let d = Math.atan2(p2[1]-c[1], p2[0]-c[0]) - a0; while (d > Math.PI) d -= 2*Math.PI; while (d < -Math.PI) d += 2*Math.PI;
+    const arc = []; for (let k=0;k<=8;k++) arc.push([c[0]+r*Math.cos(a0+d*k/8), c[1]+r*Math.sin(a0+d*k/8)]);
+    corners.push({i, c, r, arc, th}); tan.set(i, arc);
+  }
+  for (let i=0;i<n;i++){ if (tan.has(i)) out.push(...tan.get(i)); else out.push(pts[i]); }
+  if (l.closed) out.push(out[0]);
+  return {pts: out, corners, R};
+}
+const railPts = l => isChain(l) ? chainGeo(l).pts : pathPts(l);
+const lineLen = l => { const p = railPts(l); let s = 0; for (let i=1;i<p.length;i++) s += segLen(p[i-1],p[i]); return s; };
+/* where along the path (inches from the start) a corner's sprocket begins and ends */
+function cornerS(l, ci){ const g = chainGeo(l), p = g.pts; const cn = g.corners.find(c => c.i === ci); if (!cn) return null; let s = 0, s0 = null;
+  for (let i=1;i<p.length;i++){ if (s0 === null && segLen(p[i-1], cn.arc[0]) < 1e-6) s0 = s; if (s0 === null && i === 1 && segLen(p[0], cn.arc[0]) < 1e-6) s0 = 0; s += segLen(p[i-1], p[i]); }
+  return s0 === null ? null : s0; }
+function chainPlan(l){
+  if (!isChain(l)) return null;
+  const P = chainP(l), every = Math.max(1, Math.round(+l.every || 24)), pend = P*every, L = lineLen(l), g = chainGeo(l);
+  const n = Math.round(L/pend), pitches = n*every, Lc = pitches*P, change = Lc - L;
+  return {P, every, pend, L, n, pitches, Lc, change, odd: pitches % 2 === 1, sprockets: g.corners.length, R: g.R, corners: g.corners};
+}
 const capacity = l => l.pitch > 0 ? Math.floor(lineLen(l)/l.pitch + 1e-9) : 0;
-function along(l, d){ const p = pathPts(l); for (let i=1;i<p.length;i++){ const L = segLen(p[i-1],p[i]); if (d <= L){ const t = L ? d/L : 0; return [p[i-1][0]+(p[i][0]-p[i-1][0])*t, p[i-1][1]+(p[i][1]-p[i-1][1])*t]; } d -= L; } return p[p.length-1]; }
+function along(l, d){ const p = railPts(l); for (let i=1;i<p.length;i++){ const L = segLen(p[i-1],p[i]); if (d <= L){ const t = L ? d/L : 0; return [p[i-1][0]+(p[i][0]-p[i-1][0])*t, p[i-1][1]+(p[i][1]-p[i-1][1])*t]; } d -= L; } return p[p.length-1]; }
 function loopOf(l){
   if (l.closed) return {lines:[l], closed:true};
   const ends = x => [x.pts[0], x.pts[x.pts.length-1]];
@@ -385,6 +428,20 @@ function loopCount(l){
   return {...lp, rows, bats: rows.filter(r=>r.l.loaded).reduce((s,r)=>s+r.n,0), hooks: rows.reduce((s,r)=>s+r.n,0), len: rows.reduce((s,r)=>s+r.len,0)};
 }
 const batSpots = l => { const n = capacity(l), out = []; for (let k=0;k<n;k++) out.push(along(l, l.pitch/2 + k*l.pitch)); return out; };
+/* drive, take-up and sensor positions for a chain loop */
+function chainParts(l){
+  if (!isChain(l)) return null; const g = chainGeo(l), out = {};
+  const ix = v => (v === '' || v == null) ? null : +v, dr = g.corners.find(c => c.i === ix(l.drive)), tk = g.corners.find(c => c.i === ix(l.take));
+  if (dr){ out.drive = dr; const s0 = cornerS(l, dr.i); if (s0 !== null){ const L = lineLen(l), s = ((s0 - 3) % L + L) % L; out.sensor = along(l, s); } }
+  if (tk) out.take = tk;
+  return out;
+}
+/* classified area around a booth: the outline grown by hz on every side and by hzF more off the open face */
+function hazRect(e){ const a = +e.hz || 0, f = +e.hzF || 0; if (!(a > 0 || f > 0)) return null;
+  let x0 = e.x - a, y0 = e.y - a, x1 = e.x + e.w + a, y1 = e.y + e.d + a;
+  if (e.face === 'left') x0 -= f; else if (e.face === 'right') x1 += f; else if (e.face === 'top') y0 -= f; else if (e.face === 'bottom') y1 += f;
+  return {x:x0, y:y0, w:x1-x0, d:y1-y0}; }
+const inRect = (p, r) => r && p[0] >= r.x && p[0] <= r.x + r.w && p[1] >= r.y && p[1] <= r.y + r.d;
 function pSeg(p,a,b){ const dx=b[0]-a[0], dy=b[1]-a[1], L2=dx*dx+dy*dy; const t = L2 ? Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L2)) : 0; return Math.hypot(p[0]-a[0]-t*dx, p[1]-a[1]-t*dy); }
 function cross(a,b,c,d){ const o=(p,q,r)=>Math.sign((q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0])); return o(a,b,c)*o(a,b,d)<0 && o(c,d,a)*o(c,d,b)<0; }
 const segDist = (a,b,c,d) => cross(a,b,c,d) ? 0 : Math.min(pSeg(a,c,d),pSeg(b,c,d),pSeg(c,a,b),pSeg(d,a,b));
@@ -499,6 +556,15 @@ function checks(){
     if (top > reach - 2 && segRect(s.a, s.b, e, s.l.loaded ? BAT_R+1 : 1)){ out.push(`${s.l.name} runs over the ${e.n}, which stands ${top}" tall${e.plenum?' with its exhaust duct':e.hood?' with its hood':''}. ${s.l.loaded ? 'Hanging bats reach down to '+(KNOB-BAT)+'".' : ''}`); bad.add(s.l.id+':'+s.i); }
   }
   for (const s of segs){ const p = [s.a,s.b]; if (p.some(q=>q[0]<2||q[0]>S.room.W-2||q[1]<2||q[1]>S.room.D-2)){ out.push(`${s.l.name} is within 2" of a wall.`); bad.add(s.l.id+':'+s.i); } }
+  // electrical items inside a booth's classified area
+  const hz = S.equip.map(e => [e, hazRect(e)]).filter(x => x[1]);
+  if (hz.length){
+    for (const l of S.lines){ const cp = chainParts(l); if (!cp) continue;
+      for (const [e, r] of hz){ if (cp.drive && inRect(cp.drive.c, r)) out.push(`The drive motor on ${l.name} is inside the classified area around ${e.n}. Move the drive to another corner or use a motor rated for the location.`);
+        if (cp.sensor && inRect(cp.sensor, r)) out.push(`The proximity sensor on ${l.name} is inside the classified area around ${e.n}. It needs a rating for the location, or move the drive.`); } }
+    for (const u of S.utils){ if (!['power','power2','light'].includes(u.kind)) continue; for (const [e, r] of hz) if (inRect([u.x, u.y], r)) out.push(`${(UTIL[u.kind]||UTIL.power).n}${u.label ? ' ('+u.label+')' : ''} is inside the classified area around ${e.n}. It needs a rating for the location.`); }
+    for (const e2 of S.equip){ if (e2.cat !== 'machine' || e2.zone) continue; for (const [e, r] of hz){ if (e2 === e) continue; const c = [e2.x + e2.w/2, e2.y + e2.d/2]; if (inRect(c, r)) out.push(`${e2.n} sits inside the classified area around ${e.n}. Check that it is rated for the location.`); } }
+  }
   // conveyor rails through inside walls
   for (const w of S.walls){ const f = wFrame(S.room, w.id); if (!f) continue; const top = +w.h > 0 ? +w.h : S.room.H;
     for (const s of segs){ const lo = s.l.loaded ? KNOB-BAT : KNOB-1; if (top < lo) continue;
@@ -578,7 +644,7 @@ const selObj = () => sel ? getK(sel.k, sel.id) : null;
 const isPoly = () => sel && (sel.k==='ln' || sel.k==='duct');
 function fixSel(){ if (sel && !selObj()) sel = null; }
 let showDots = true, showCounts = false, showAisle = false;
-const LAY = {areas:true, grid:false, ducts:true, utils:true, notes:true, dims:true, zones:true, lines:true};
+const LAY = {haz:true, areas:true, grid:false, ducts:true, utils:true, notes:true, dims:true, zones:true, lines:true};
 let wallDraft = null, lastWallT = 4.5, escUsed = false, tool = 'select', snapStep = 1, snapEdge = true, guides = [], meas = null, ductDraft = null, hoverPt = null, spaceDown = false;
 
 /* ---------- plan ---------- */
@@ -597,7 +663,7 @@ function planString(){
   const R = S.room, W = R.W, D = R.D, T = R.T, PP = printPal || {};
   const ink = PP.ink || css('--wall'), mute = PP.mute || css('--mute'), txt = PP.txt || css('--ink'), panel = PP.panel || css('--panel'), selC = '#0a7cff';
   const {bad} = checks();
-  let s = `<defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="${mute}" stroke-width=".4"/></pattern>` +
+  let s = `<defs><pattern id="hazPat" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#c8371e" stroke-opacity=".35" stroke-width=".5"/></pattern><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="${mute}" stroke-width=".4"/></pattern>` +
     S.lines.map(l => `<marker id="ar_${esc(l.id)}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0L10,5L0,10z" fill="${esc(l.color)}"/></marker>`).join('') + '</defs>';
   s += `<rect x="0" y="0" width="${W}" height="${D}" fill="${panel}" data-bg="1"/>`;
   if (LAY.grid && !printPal && snapStep >= 1){ let st = snapStep; while (vb.w/st > 240) st *= 2; let gp = '';
@@ -636,6 +702,7 @@ function planString(){
     if (G.gap) s += `<polygon class="hit" data-op="${esc(o.id)}" points="${G.gap.map(q=>q.join(',')).join(' ')}" fill="${isSel ? selC : 'transparent'}" fill-opacity="${isSel ? .25 : 0}"/>`;
   }
   // working zones in front of the open side
+  if (LAY.haz) for (const e of S.equip){ const z = hazRect(e); if (z){ s += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.d}" fill="url(#hazPat)" stroke="#c8371e" stroke-width=".5" stroke-dasharray="3 1.5" pointer-events="none"/><text x="${z.x+1.5}" y="${z.y+4}" font-size="3.2" fill="#c8371e" pointer-events="none">classified area</text>`; } }
   if (LAY.zones) for (const e of S.equip){ const z = wzone(e); if (z) s += `<rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.d}" fill="#d98a1c" fill-opacity=".07" stroke="#d98a1c" stroke-opacity=".7" stroke-width=".35" stroke-dasharray="2 1.5" pointer-events="none"/>`; }
   // equipment
   for (const e of S.equip){
@@ -656,10 +723,16 @@ function planString(){
   }
   // conveyor lines
   if (LAY.lines) for (const l of S.lines){
-    const p = pathPts(l), isSel = sel && sel.k==='ln' && sel.id===l.id;
+    const p = pathPts(l), isSel = sel && sel.k==='ln' && sel.id===l.id, ch = isChain(l);
+    if (ch){ const g = chainGeo(l), cp = chainParts(l);
+      s += `<polyline points="${g.pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="${esc(l.color)}" stroke-width="${isSel?1.8:1.2}" stroke-linejoin="round" pointer-events="none"/>`;
+      for (const c of g.corners){ const isD = cp.drive === c, isT = cp.take === c; s += `<circle cx="${c.c[0]}" cy="${c.c[1]}" r="${c.r}" fill="${isD ? '#2858a8' : panel}" fill-opacity="${isD ? .25 : 1}" stroke="${isD ? '#2858a8' : mute}" stroke-width="${isD ? .6 : .35}" pointer-events="none"/><circle cx="${c.c[0]}" cy="${c.c[1]}" r=".35" fill="${isD ? '#2858a8' : mute}" pointer-events="none"/>`;
+        if (isD) s += `<rect x="${c.c[0]-3}" y="${c.c[1]-3}" width="6" height="6" fill="#2858a8" fill-opacity=".85" pointer-events="none"/><text x="${c.c[0]}" y="${c.c[1]+1.3}" font-size="3.4" font-weight="700" text-anchor="middle" fill="#fff" pointer-events="none">M</text>`;
+        if (isT) s += `<text x="${c.c[0]}" y="${c.c[1]+1.2}" font-size="3.2" font-weight="700" text-anchor="middle" fill="${txt}" pointer-events="none">T</text>`; }
+      if (cp.sensor) s += `<rect x="${cp.sensor[0]-1.4}" y="${cp.sensor[1]-1.4}" width="2.8" height="2.8" fill="#3a9a52" stroke="${txt}" stroke-width=".25" pointer-events="none"/>`; }
     for (let i=1;i<p.length;i++){
       const a=p[i-1], b=p[i], isBad = bad.has(l.id+':'+i);
-      s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${isBad?'#c8371e':esc(l.color)}" stroke-width="${isSel?1.8:(l.loaded?1.2:.8)}" ${l.loaded?'':'stroke-dasharray="3 2"'} stroke-linecap="round" pointer-events="none"/>`;
+      if (!ch || isBad) s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${isBad?'#c8371e':esc(l.color)}" stroke-width="${isSel?1.8:(l.loaded?1.2:.8)}" ${l.loaded?'':'stroke-dasharray="3 2"'} stroke-opacity="${ch ? .35 : 1}" stroke-linecap="round" pointer-events="none"/>`;
       if (isBad) s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#c8371e" stroke-opacity=".25" stroke-width="5" pointer-events="none"/>`;
       const L = segLen(a,b);
       if (L >= 14){ const m=[(a[0]+b[0])/2,(a[1]+b[1])/2], ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L; s += `<line x1="${m[0]-ux*2}" y1="${m[1]-uy*2}" x2="${m[0]+ux*2}" y2="${m[1]+uy*2}" stroke="${esc(l.color)}" stroke-width="1" marker-end="url(#ar_${esc(l.id)})" pointer-events="none"/>`; }
@@ -932,6 +1005,35 @@ document.addEventListener('keydown', ev => {
 /* ---------- inspector ---------- */
 const insp = $('insp');
 const num = (f,label,v,step) => `<label>${label}<input type="number" step="${step||0.1}" data-f="${f}" value="${r1(v)}"></label>`;
+function chainFields(l){
+  const g = chainGeo(l), cn = g.corners.map((c, k) => `<option value="${c.i}">Corner at point ${c.i+1} (${r1(l.pts[c.i][0])}, ${r1(l.pts[c.i][1])})</option>`).join('');
+  const selOpt = (h, v) => h.replace(`value="${v}"`, `value="${v}" selected`);
+  return `<div class="row"><label>Chain<select data-f="chain">${Object.entries(CHAIN).map(([k,v]) => `<option value="${k}" ${l.chain===k?'selected':''}>${v.n} (${v.p}" pitch)</option>`).join('')}</select></label>${num('every','Pendant every … pitches',l.every,1)}</div>
+    <div class="row">${num('teeth','Sprocket teeth',l.teeth,1)}<label>Colour<input type="color" data-f="color" value="${esc(l.color)}"></label></div>
+    <p class="help" style="margin-top:0">Pendants are ${r1(l.pitch)}" apart. Sprockets are ${r1(2*g.R)}" pitch diameter, and each corner of the loop wraps round one.</p>
+    <div class="row"><label>Drive sprocket<select data-f="drive"><option value="">Not set</option>${selOpt(cn, l.drive)}</select></label><label>Take-up sprocket<select data-f="take"><option value="">Not set</option>${selOpt(cn, l.take)}</select></label></div>`;
+}
+function chainBOM(l){
+  const c = chainPlan(l); if (!c) return [];
+  const nm = (CHAIN[l.chain] || CHAIN['40']).n, rows = [];
+  rows.push([`${nm} roller chain`, `${c.pitches} pitches (${ftIn(c.Lc)})`, c.odd ? 'odd count: add an offset link' : 'plus 1 connecting link']);
+  rows.push([`${nm} extended-pin links for pendants`, c.n, `one every ${c.every} pitches (${r1(c.pend)}")`]);
+  rows.push([`${+l.teeth || 18}-tooth ${nm} plate sprockets`, c.sprockets, `${c.sprockets - (l.drive !== '' && l.drive != null ? 1 : 0) - (l.take !== '' && l.take != null ? 1 : 0)} idler${l.drive!==''&&l.drive!=null?', 1 drive':''}${l.take!==''&&l.take!=null?', 1 take-up':''}`]);
+  rows.push(['Flange bearings', 2*c.sprockets, 'two per sprocket shaft']);
+  rows.push(['Pendants with barrel clamps', c.n, '']);
+  if (l.drive !== '' && l.drive != null) rows.push(['Gearmotor, proximity sensor, index button, E-stop', 1, 'set each, at the drive corner']);
+  return rows;
+}
+function chainBox(l){
+  const c = chainPlan(l); if (!c) return '';
+  let msg;
+  if (Math.abs(c.change) < 0.3) msg = `The path is a whole number of pendant spacings, within ${r1(Math.abs(c.change))}". The take-up covers that.`;
+  else msg = `For ${c.n} pendants the chain must be ${r1(c.Lc)}" (${c.pitches} pitches). ${c.change > 0 ? 'Lengthen' : 'Shorten'} the path by ${r1(Math.abs(c.change))}": move one straight run ${c.change > 0 ? 'out' : 'in'} about ${r1(Math.abs(c.change)/2)}".`;
+  const cp = chainParts(l);
+  return `<div class="count"><div style="font-size:13px;color:var(--mute)">Chain loop</div><div class="big">${c.n} pendants</div>
+    <div style="font-size:13px">Chain path ${r1(c.L)}" round the sprockets (${r1(c.L/c.P)} pitches)${capacity(l) !== c.n ? `; as drawn it holds ${capacity(l)}` : ''}. ${msg}${!l.closed ? ' <span class="warn">A chain has to be a closed loop.</span>' : ''}${cp.drive ? '' : ' Pick a drive sprocket to place the motor and sensor.'}</div>
+    <table><thead><tr><th>Part</th><th class="n">Qty</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}${r[2] ? `<div style="font-size:12px;color:var(--mute)">${esc(r[2])}</div>` : ''}</td><td class="n">${esc(String(r[1]))}</td></tr>`).join('')}</tbody></table></div>`;
+}
 function countBox(l){
   const lc = loopCount(l), need = Math.ceil(24*l.pitch);
   let h = `<div class="count"><div style="font-size:13px;color:var(--mute)">This line</div><div class="big">${l.loaded ? capacity(l)+' bats' : capacity(l)+' empty hooks'}</div>
@@ -1029,6 +1131,7 @@ function inspector(){
       <label class="chk"><input type="checkbox" data-f="zone" ${e.zone?'checked':''}> Floor zone only (no height, hatched)</label>
       <div class="row one"><label>Notes (printed in the equipment list)<input type="text" data-f="note" value="${esc(e.note||'')}"></label></div>
       ${e.zone || e.plenum ? '' : `<div class="row">${num('port','Dust port diameter',e.port||0,0.5)}${num('cfm','Needs CFM',e.cfm||0,10)}</div>`}
+      ${(e.cat==='booth' || /booth|finisher|spray/i.test(e.n) || e.hz || e.hzF) ? `<div class="row">${num('hz','Classified area beyond every side',e.hz||0,1)}${num('hzF','Extra beyond the open face',e.hzF||0,1)}</div><p class="help" style="margin-top:0">Enter the distances your fire marshal or NFPA 33 gives for this booth. The editor draws the area and warns about motors, sensors, outlets and lights inside it.</p>` : ''}
       <label class="chk"><input type="checkbox" data-f="collector" ${e.collector?'checked':''}> Dust collector</label>
       ${e.collector ? collectorFields(e) : ''}
       ${btns('<button data-a="rot">Rotate 90°</button>')}
@@ -1037,11 +1140,12 @@ function inspector(){
     const l = o;
     insp.innerHTML = `<h3>${esc(l.name)}</h3>
       <div class="row one"><label>Name<input type="text" data-f="name" value="${esc(l.name)}"></label></div>
-      <div class="row">${num('pitch','Bat spacing',l.pitch,0.5)}<label>Colour<input type="color" data-f="color" value="${esc(l.color)}"></label></div>
+      <div class="row one"><label>Type<select data-f="kind"><option value="rail" ${!isChain(l)?'selected':''}>Rail with hooks (square corners)</option><option value="chain" ${isChain(l)?'selected':''}>Roller-chain loop with sprockets</option></select></label></div>
+      ${isChain(l) ? chainFields(l) : `<div class="row">${num('pitch','Bat spacing',l.pitch,0.5)}<label>Colour<input type="color" data-f="color" value="${esc(l.color)}"></label></div>`}
       <label class="chk"><input type="checkbox" data-f="loaded" ${l.loaded?'checked':''}> Carries bats (unchecked: empty hooks)</label>
       <label class="chk"><input type="checkbox" data-f="closed" ${l.closed?'checked':''}> Closed loop</label>
       <div class="row one"><label>Used for the drying-time table<select data-f="role"><option value="" ${!l.role?'selected':''}>No</option><option value="stain" ${l.role==='stain'?'selected':''}>Stain loop</option><option value="cure" ${l.role==='cure'?'selected':''}>Finisher to laser</option></select></label></div>
-      ${countBox(l)}
+      ${isChain(l) ? chainBox(l) : countBox(l)}
       ${ptsTable(l)}
       <div class="btns"><button data-a="addpt">Add point at end</button><button data-a="rev">Reverse direction</button><button data-a="dup">Duplicate</button><button data-a="del">Delete line</button></div>`;
   } else if (sel.k==='duct'){
@@ -1284,14 +1388,17 @@ insp.addEventListener('change', ev => {
     else if (t.type==='number'){
       if ((f==='startZ' || f==='endZ') && t.value.trim()===''){ o[f] = ''; }
       else { const v = parseFloat(t.value); if (!isFinite(v)) return;
-        if (['w','d','h','clr'].includes(f)) o[f] = Math.max(0, v);
+        if (['w','d','h','clr','hz','hzF'].includes(f)) o[f] = Math.max(0, v);
         else if (['pitch','dia','fs'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
         else o[f] = v; } }
     else if (f === 'curveTxt'){ const c = parseCurve(t.value); if (c.length < 2){ status('Enter at least two lines like "1500 @ 9".'); return; } o.curve = c; }
     else if (f === 'preset'){ const P = FAN_PRESET[t.value]; if (!P) return; o.curve = P.curve.map(x=>[...x]); o.hp = P.hp; }
     else o[f] = t.value;
     if (f === 'collector' && o.collector && !o.curve){ o.curve = FAN_PRESET.hp5.curve.map(x=>[...x]); o.hp = 5; o.fanEff = 0.6; o.filterSP = 0; }
-    if (sel.k==='ln'){ if (f==='role' && o.role) for (const x of S.lines) if (x!==o && x.role===o.role) x.role = '';
+    if (sel.k==='ln'){
+      if (f==='kind' && o.kind==='chain'){ if (!o.chain) o.chain = '40'; if (!(o.every > 0)) o.every = Math.max(1, Math.round((o.pitch || 12)/0.5)); if (!(o.teeth >= 8)) o.teeth = 18; if (o.pts.length >= 3) o.closed = true; }
+      if (isChain(o)){ o.every = Math.max(1, Math.round(+o.every || 24)); o.teeth = Math.max(8, Math.round(+o.teeth || 18)); o.pitch = (CHAIN[o.chain] || CHAIN['40']).p * o.every; }
+      if (f==='role' && o.role) for (const x of S.lines) if (x!==o && x.role===o.role) x.role = '';
       if (f==='closed' && o.closed && o.pts.length<3){ o.closed = false; status('A closed loop needs at least 3 points.'); } }
     if (sel.k==='duct'){ if (f==='dia') lastDia = o.dia; if (f==='z') lastZ = o.z; }
     if (sel.k==='util' && f==='kind') o.z = UTIL[o.kind].z;
@@ -1366,6 +1473,8 @@ function stats(){
   if (document.activeElement !== $('elbowD')) $('elbowD').value = S.elbowD;
   $('ducts').tBodies[0].innerHTML = S.ducts.length ? S.ducts.map(du => { const st = ductStats(du); return `<tr><td>${esc(du.name)}</td><td>${esc(du.serves||'')}</td><td class="n">${du.dia}"</td><td class="n">${du.z}"</td><td class="n">${r1(st.len/12)} ft</td><td class="n">${st.elbows}</td><td class="n">${r1(st.eq/12)} ft</td></tr>`; }).join('') : '<tr><td colspan="7">No ducts yet. Pick the Duct tool above the plan and click each bend.</td></tr>';
   $('dcOut').innerHTML = dcSection();
+  const chains = S.lines.filter(isChain);
+  $('convParts').innerHTML = chains.length ? chains.map(l => `<h3 style="font-size:16px;margin:14px 0 6px">${esc(l.name)}</h3><div class="scroll"><table><thead><tr><th>Part</th><th class="n">Qty</th><th>Note</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(String(r[1]))}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>`).join('') : '<p>No roller-chain loops yet. Select a conveyor line and set its type to "Roller-chain loop with sprockets".</p>';
   $('sched').tBodies[0].innerHTML = schedRows().map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('');
 }
 function schedRows(){
@@ -1535,10 +1644,11 @@ async function makePDF(){
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Equipment', xR, y2); y2 += 13; doc.setFont('helvetica','normal'); doc.setFontSize(8);
   for (const e of S.equip){ const ls = doc.splitTextToSize(`${e.n}: ${r1(e.w)}" × ${r1(e.d)}"${e.h?`, ${r1(e.h)}" tall`:''}, x ${r1(e.x)}", y ${r1(e.y)}"${e.hood?', hood':''}`, PW - M - xR); doc.text(ls, xR, y2); y2 += ls.length*10 + 2; }
   // page 3: ducts, equipment and utilities, when there is anything beyond the basics
-  if (S.ducts.length || S.utils.length || S.equip.some(e => e.note || +e.clr > 0)){
+  if (S.ducts.length || S.utils.length || S.lines.some(isChain) || S.equip.some(e => e.note || +e.clr > 0)){
     doc.addPage(); head(name, `${today}  ·  Ducts, equipment and utilities`); y = M+56;
     if (S.ducts.length) table(`Duct runs (equivalent length counts each 90° elbow as ${S.elbowD} diameters)`, ['Duct','Diameter','Height','Straight','Elbows','Equivalent'],
       S.ducts.map(du => { const st = ductStats(du); return [du.name + (du.serves ? ` (${du.serves})` : ''), du.dia+'"', du.z+'"', r1(st.len/12)+' ft', st.elbows, r1(st.eq/12)+' ft']; }), [250,70,70,80,60,80]);
+    for (const l of S.lines.filter(isChain)) table(`${l.name}: roller-chain parts`, ['Part','Qty'], chainBOM(l).map(r => [r[0] + (r[2] ? ` (${r[2]})` : ''), String(r[1])]), [420,140]);
     try { const P = dPerf(); for (const C of P.cols){ if (!C.mine.length) continue;
       table(`${C.col.n}: CFM at each machine`, ['Machine','Needs','Alone','ft/min','With the others','ft/min'],
         C.mine.map(n => { const a = C.alone.get(n.d.id), ab = a && a.branches[0], tb = C.tog && C.tog.branches.find(b => b.n === n); return [`${n.src.n} (${n.d.name}, ${n.d.dia}")`, +n.src.cfm ? fmtQ(+n.src.cfm) : '–', ab ? fmtQ(ab.q) : '–', ab ? fmtQ(ab.v) : '', tb ? fmtQ(tb.q) : 'gate closed', tb ? fmtQ(tb.v) : '']; }), [250,60,60,60,90,60]);
@@ -1675,8 +1785,12 @@ function build3d(){
   const batGeo = new THREE.CylinderGeometry(0.55, BAT_R, BAT, 10), batM = mat(0xc89b63);
   for (const l of S.lines){
     TAG = {k:'ln', id:l.id};
-    const rm = mat(new THREE.Color(l.color)), p = pathPts(l);
-    for (let i=1;i<p.length;i++){ const a=p[i-1], b=p[i], L=segLen(a,b); if (!L) continue; const o = add(new THREE.BoxGeometry(L+1.5,1.5,1.5), rm, (a[0]+b[0])/2, RAIL_Y, (a[1]+b[1])/2); o.rotation.y = -Math.atan2(b[1]-a[1], b[0]-a[0]); }
+    const rm = mat(new THREE.Color(l.color)), p = railPts(l), ch = isChain(l);
+    for (let i=1;i<p.length;i++){ const a=p[i-1], b=p[i], L=segLen(a,b); if (!L) continue; const o = add(new THREE.BoxGeometry(L+(ch?0.2:1.5),1.5,1.5), rm, (a[0]+b[0])/2, RAIL_Y, (a[1]+b[1])/2); o.rotation.y = -Math.atan2(b[1]-a[1], b[0]-a[0]); }
+    if (ch){ const g = chainGeo(l), cp = chainParts(l);
+      for (const c of g.corners){ add(new THREE.CylinderGeometry(c.r + .3, c.r + .3, .4, 24), mat(0x8a8f96), c.c[0], RAIL_Y, c.c[1]); add(new THREE.CylinderGeometry(.5, .5, 96 - RAIL_Y, 8), mat(0x666666), c.c[0], (96 + RAIL_Y)/2, c.c[1]); }
+      if (cp.drive){ add(new THREE.BoxGeometry(7, 5, 7), mat(0x2858a8), cp.drive.c[0], Math.min(S.room.H - 3, RAIL_Y + 3.5), cp.drive.c[1]); }
+      if (cp.sensor) add(new THREE.BoxGeometry(1.6, 1.6, 1.6), mat(0x3a9a52), cp.sensor[0], RAIL_Y - 4, cp.sensor[1]); }
     for (const [x,z] of batSpots(l)){ add(new THREE.CylinderGeometry(.15,.15,RAIL_Y-KNOB,4), rm, x, (RAIL_Y+KNOB)/2, z); if (l.loaded) add(batGeo, batM, x, KNOB-BAT/2, z); }
   }
   // working zones on the floor
