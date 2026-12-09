@@ -96,7 +96,7 @@ details.show{position:relative}
 details.show>summary{list-style:none;cursor:pointer;min-height:32px;padding:4px 10px;border:1px solid var(--rule);border-radius:3px;background:var(--panel);font-size:14px;display:flex;align-items:center}
 details.show>summary::-webkit-details-marker{display:none}
 details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--panel);border:1px solid var(--ink);border-radius:4px;padding:8px 12px;min-width:250px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
-#plan.tool-wall,#plan.tool-area,#plan.tool-measure,#plan.tool-dim,#plan.tool-duct,#plan.tool-util,#plan.tool-note{cursor:crosshair}
+#plan.tool-box,#plan.tool-wall,#plan.tool-area,#plan.tool-measure,#plan.tool-dim,#plan.tool-duct,#plan.tool-util,#plan.tool-note{cursor:crosshair}
 .readout{font-variant-numeric:tabular-nums}
 </style>
 </head>
@@ -152,6 +152,7 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
       <h2><span>Floor plan <span style="font-weight:400;color:var(--mute);font-size:13px" class="readout" id="cursor"></span></span><span class="btns" style="margin:0"><button id="maxPlan" title="Fill the screen with the plan and the panel beside it">Full screen</button><button id="zOut" aria-label="Zoom out">−</button><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit room</button><span id="zLvl" style="font-size:13px;color:var(--mute);align-self:center;min-width:44px;text-align:right"></span></span></h2>
       <div class="tools" role="toolbar" aria-label="Plan tools">
         <button data-tool="select" aria-pressed="true" title="V">Select</button>
+        <button data-tool="box" aria-pressed="false" title="B, or Shift+drag on empty floor">Select area</button>
         <button data-tool="measure" aria-pressed="false" title="M">Measure</button>
         <button data-tool="dim" aria-pressed="false" title="D">Dimension</button>
         <button data-tool="wall" aria-pressed="false" title="W">Wall</button>
@@ -231,8 +232,15 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
   </section>
 
   <section>
+    <h2>My equipment</h2>
+    <p>Your own machines and fixtures, with their real sizes, dust ports, CFM and prices. They appear at the top of Add equipment in every layout you open in this browser, and each saved layout file carries a copy, so opening it on another computer adds them there too.</p>
+    <div class="btns" style="margin-bottom:10px"><button id="libImport">Import equipment file</button><input type="file" id="libFile" accept=".json,application/json" hidden><button id="libExport">Export my equipment</button></div>
+    <div id="libList"></div>
+  </section>
+
+  <section>
     <h2>Equipment and utilities</h2>
-    <div class="scroll"><table id="sched"><thead><tr><th>Item</th><th class="n">Footprint</th><th class="n">Height</th><th class="n">Position (x, y)</th><th>Notes</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table id="sched"><thead><tr><th>Item</th><th class="n">Footprint</th><th class="n">Height</th><th class="n">Position (x, y)</th><th>Notes</th><th class="n">Price</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section>
@@ -1950,7 +1958,7 @@ function dimAny(a, b, off, tc, lc, panel, attr, live){
 function snapPick(p, opts){
   opts = opts || {};
   const th = (opts.th || 5) * Math.max(.3, zoomK()), W = S.room.W, D = S.room.D, pts = [], rects = [{x:0,y:0,w:W,d:D}];
-  for (const o of S.room.openings){ const m = {top:(v)=>[v,0], bottom:(v)=>[v,D], left:(v)=>[0,v], right:(v)=>[W,v]}[o.wall]; pts.push(m(o.a), m(o.b)); }
+  for (const o of S.room.openings){ const f = wFrame(S.room, o.wall); if (!f) continue; const n = f.ext ? 0 : -f.t/2; pts.push(wallP(S.room, f, o.a, n), wallP(S.room, f, o.b, n)); }
   pts.push([0,0],[W,0],[0,D],[W,D]);
   for (const e of S.equip){ if (opts.skip === e) continue; pts.push([e.x,e.y],[e.x+e.w,e.y],[e.x,e.y+e.d],[e.x+e.w,e.y+e.d],[e.x+e.w/2,e.y],[e.x+e.w/2,e.y+e.d],[e.x,e.y+e.d/2],[e.x+e.w,e.y+e.d/2]); rects.push(e); }
   for (const l of S.lines) pts.push(...l.pts);
@@ -2121,7 +2129,41 @@ const getK = (k,id) => k === 'room' ? S.room : k === 'op' ? S.room.openings.find
 const getEq = id => getK('eq',id), getLn = id => getK('ln',id);
 const selObj = () => sel ? getK(sel.k, sel.id) : null;
 const isPoly = () => sel && (sel.k==='ln' || sel.k==='duct');
-function fixSel(){ if (sel && !selObj()) sel = null; }
+let msel = [], clip = null, pasteN = 0;
+const GROUP_KINDS = ['eq','util','note','wall','duct','ln','dim','area'];
+const PREFIX = {eq:'e', ln:'L', duct:'k', dim:'m', note:'n', util:'u', wall:'w', area:'r'};
+const KNAME = {eq:['piece of equipment','pieces of equipment'], util:['utility','utilities'], note:['label','labels'], wall:['wall','walls'], duct:['duct','ducts'], ln:['conveyor','conveyors'], dim:['dimension','dimensions'], area:['room','rooms']};
+const inMulti = (k, id) => !!(sel && sel.k === 'multi' && msel.some(m => m.k === k && m.id === id));
+const isSelK = (k, id) => !!(sel && ((sel.k === k && sel.id === id) || inMulti(k, id)));
+const selList = () => !sel ? [] : sel.k === 'multi' ? msel.slice() : GROUP_KINDS.includes(sel.k) ? [{k:sel.k, id:sel.id}] : [];
+function setSel(list){
+  const seen = new Set(), L = list.filter(m => { const key = m.k + ':' + m.id; if (seen.has(key) || !getK(m.k, m.id)) return false; seen.add(key); return true; });
+  if (!L.length){ sel = null; msel = []; } else if (L.length === 1){ sel = {k:L[0].k, id:L[0].id}; msel = []; } else { msel = L; sel = {k:'multi'}; } }
+function itemPts(k, o){ if (k === 'eq' || k === 'area') return [[o.x, o.y], [o.x + o.w, o.y + o.d]]; if (k === 'util' || k === 'note') return [[o.x, o.y]]; if (k === 'wall' || k === 'dim') return [o.a, o.b]; return o.pts || []; }
+function itemBox(k, o){ const P = itemPts(k, o); if (!P.length) return null; const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return {x0:Math.min(...xs), y0:Math.min(...ys), x1:Math.max(...xs), y1:Math.max(...ys)}; }
+function groupBox(list){ const bs = list.map(m => itemBox(m.k, getK(m.k, m.id))).filter(Boolean); if (!bs.length) return null; return {x0:Math.min(...bs.map(b=>b.x0)), y0:Math.min(...bs.map(b=>b.y0)), x1:Math.max(...bs.map(b=>b.x1)), y1:Math.max(...bs.map(b=>b.y1))}; }
+function moveItem(k, o, dx, dy){
+  if (k === 'wall' || k === 'dim'){ o.a = [r1(o.a[0]+dx), r1(o.a[1]+dy)]; o.b = [r1(o.b[0]+dx), r1(o.b[1]+dy)]; return; }
+  if (o.pts){ o.pts = o.pts.map(q => [r1(q[0]+dx), r1(q[1]+dy)]); return; }
+  o.x = r1(o.x + dx); o.y = r1(o.y + dy); }
+function rotItem(k, o, c){
+  const R = q => [r1(c[0] - (q[1] - c[1])), r1(c[1] + (q[0] - c[0]))];
+  if (k === 'eq' || k === 'area'){ const n = R([o.x + o.w/2, o.y + o.d/2]); [o.w, o.d] = [o.d, o.w]; o.x = r1(n[0] - o.w/2); o.y = r1(n[1] - o.d/2); if (k === 'eq') o.face = {none:'none', top:'right', right:'bottom', bottom:'left', left:'top'}[o.face || 'none']; return; }
+  if (k === 'util' || k === 'note'){ const n = R([o.x, o.y]); o.x = n[0]; o.y = n[1]; return; }
+  if (o.pts){ o.pts = o.pts.map(R); return; }
+  o.a = R(o.a); o.b = R(o.b); }
+/* copies of items with new ids; doors on copied walls come along */
+function cloneItems(list, dx, dy){
+  const made = [], wallMap = {};
+  for (const m of list){ const o = getK(m.k, m.id); if (!o) continue; const c = JSON.parse(JSON.stringify(o)); c.id = newId(PREFIX[m.k]);
+    if (m.k === 'ln' || m.k === 'duct') c.name = (c.name || '') + ' (copy)';
+    if (m.k === 'ln'){ c.role = ''; c.drive = ''; c.take = ''; }
+    moveItem(m.k, c, dx, dy); S[COLL[m.k]].push(c); made.push({k:m.k, id:c.id}); if (m.k === 'wall') wallMap[o.id] = c.id; }
+  for (const op of S.room.openings.filter(op => wallMap[op.wall])){ const c = JSON.parse(JSON.stringify(op)); c.id = newId('o'); c.wall = wallMap[op.wall]; S.room.openings.push(c); }
+  return made; }
+function fixSel(){
+  if (sel && sel.k === 'multi'){ setSel(msel); return; }
+  if (sel && !selObj()) sel = null; }
 let showDots = true, showCounts = false, showAisle = false;
 const LAY = {haz:true, areas:true, grid:false, ducts:true, utils:true, notes:true, dims:true, zones:true, lines:true};
 let wallDraft = null, lastWallT = 4.5, escUsed = false, tool = 'select', snapStep = 1, snapEdge = true, guides = [], meas = null, ductDraft = null, hoverPt = null, spaceDown = false;
@@ -2284,6 +2326,10 @@ function planString(){
   if (!printPal){
     const hk = Math.max(.3, zoomK());
     for (const g of guides) s += `<line x1="${g[0]}" y1="${g[1]}" x2="${g[2]}" y2="${g[3]}" stroke="#d6336c" stroke-width="${.4*hk}" stroke-dasharray="${2*hk} ${1.2*hk}" pointer-events="none"/>`;
+    if (meas && meas.b && meas.tool === 'box'){ const x = Math.min(meas.a[0],meas.b[0]), y = Math.min(meas.a[1],meas.b[1]), w = Math.abs(meas.a[0]-meas.b[0]), d = Math.abs(meas.a[1]-meas.b[1]);
+      s += `<rect x="${x}" y="${y}" width="${w}" height="${d}" fill="#0a7cff" fill-opacity=".06" stroke="#0a7cff" stroke-width="${.5*hk}" stroke-dasharray="${2*hk} ${1.2*hk}" pointer-events="none"/>`; }
+    if (sel && sel.k === 'multi') for (const m of msel){ const b = itemBox(m.k, getK(m.k, m.id)); if (!b) continue; const pd = 1.5*hk;
+      s += `<rect x="${b.x0-pd}" y="${b.y0-pd}" width="${b.x1-b.x0+2*pd}" height="${b.y1-b.y0+2*pd}" fill="#0a7cff" fill-opacity=".05" stroke="#0a7cff" stroke-width="${.5*hk}" stroke-dasharray="${1.6*hk} ${1*hk}" pointer-events="none"/>`; }
     if (meas && meas.b && meas.tool === 'area'){ const x = Math.min(meas.a[0],meas.b[0]), y = Math.min(meas.a[1],meas.b[1]), w = Math.abs(meas.a[0]-meas.b[0]), d = Math.abs(meas.a[1]-meas.b[1]);
       s += `<rect x="${x}" y="${y}" width="${w}" height="${d}" fill="#d6336c" fill-opacity=".06" stroke="#d6336c" stroke-width="${.5*hk}" stroke-dasharray="${2*hk} ${1.2*hk}" pointer-events="none"/><text x="${x+w/2}" y="${y+d/2}" font-size="${5*hk}" text-anchor="middle" fill="#d6336c" pointer-events="none">${r1(w)}" × ${r1(d)}" · ${Math.round(w*d/144)} sq ft</text>`; }
     else if (meas && meas.b) s += dimAny(meas.a, meas.b, 0, '#d6336c', '#d6336c', panel, 'pointer-events="none"', true);
@@ -2302,7 +2348,7 @@ let drag = null;
 function svgPt(ev){ const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svg.getScreenCTM().inverse()); return [q.x, q.y]; }
 const snap = v => snapV(v);
 const touches = new Map(); let pinch = null;
-const HINT = {wall:'Click each corner of the wall. Double-click or Enter finishes; Esc cancels. Shift keeps it square.', area:'Drag across the floor to mark a room. It snaps to wall faces.', select:'', measure:'Drag between two points. Shift keeps it square.', dim:'Drag between two points to place a dimension.', note:'Click where the label goes.', duct:'Click each bend. Double-click or Enter finishes; Esc cancels.', util:'Click to place it. Esc when you are done.'};
+const HINT = {box:'Drag a box. Everything fully inside it is selected. Shift adds to what is already selected.', wall:'Click each corner of the wall. Double-click or Enter finishes; Esc cancels. Shift keeps it square.', area:'Drag across the floor to mark a room. It snaps to wall faces.', select:'', measure:'Drag between two points. Shift keeps it square.', dim:'Drag between two points to place a dimension.', note:'Click where the label goes.', duct:'Click each bend. Double-click or Enter finishes; Esc cancels.', util:'Click to place it. Esc when you are done.'};
 function setTool(t){
   tool = t; meas = null; ductDraft = null; wallDraft = null; hoverPt = null; guides = [];
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
@@ -2349,6 +2395,7 @@ svg.addEventListener('pointerdown', ev => {
     if (tool === 'wall'){ if (!wallDraft) wallDraft = {pts:[], t:lastWallT}; const last = wallDraft.pts[wallDraft.pts.length-1];
       if (last){ if (ev.shiftKey) q = square(last, q); else { const th = 3*Math.max(.3, zoomK()); if (Math.abs(q[0]-last[0]) < th) q = [last[0], q[1]]; if (Math.abs(q[1]-last[1]) < th) q = [q[0], last[1]]; } if (Math.hypot(q[0]-last[0], q[1]-last[1]) < 0.5) return; }
       wallDraft.pts.push(q); plan(); return; }
+    if (tool === 'box'){ meas = {a:p, b:null, tool:'box', add:ev.shiftKey}; drag = {k:'meas'}; svg.setPointerCapture(ev.pointerId); plan(); return; }
     if (tool === 'measure' || tool === 'dim' || tool === 'area'){ meas = {a:q, b:null, tool}; drag = {k:'meas'}; svg.setPointerCapture(ev.pointerId); plan(); return; }
     if (tool === 'note'){ const nt = {id:newId('n'), x:snapV(p[0]), y:snapV(p[1]), t:'Label', fs:5}; S.notes.push(nt); sel = {k:'note', id:nt.id}; setTool('select'); commit('Label placed. Type its text on the right.'); ev.preventDefault(); const ti = insp.querySelector('[data-f="t"]'); if (ti){ ti.focus(); ti.select(); } return; }
     if (tool === 'util'){ const k = $('utilKind').value, u = {id:newId('u'), kind:k, x:q[0], y:q[1], z:UTIL[k].z, label:''}; S.utils.push(u); sel = {k:'util', id:u.id}; commit(`${UTIL[k].n} placed.`); return; }
@@ -2359,6 +2406,11 @@ svg.addEventListener('pointerdown', ev => {
       if (last && Math.hypot(q[0]-last[0], q[1]-last[1]) < 0.5) return;
       ductDraft.pts.push(q); plan(); return; }
   }
+  const hitK = t.dataset.eq ? ['eq', t.dataset.eq] : t.dataset.util ? ['util', t.dataset.util] : t.dataset.note ? ['note', t.dataset.note] : t.dataset.wall ? ['wall', t.dataset.wall]
+    : t.dataset.area ? ['area', t.dataset.area] : t.dataset.ln ? ['ln', t.dataset.ln] : t.dataset.duct ? ['duct', t.dataset.duct] : t.dataset.dim ? ['dim', t.dataset.dim] : null;
+  if (hitK && ev.shiftKey){ const L = selList(), i = L.findIndex(m => m.k === hitK[0] && m.id === hitK[1]); if (i >= 0) L.splice(i, 1); else L.push({k:hitK[0], id:hitK[1]}); setSel(L); renderAll(); return; }
+  if (hitK && inMulti(hitK[0], hitK[1])){ drag = {k:'group', p0:p, orig: msel.map(m => [m, JSON.stringify(getK(m.k, m.id))]), moved:false}; svg.setPointerCapture(ev.pointerId); return; }
+  if (!hitK && ev.shiftKey && !t.dataset.pt && !t.dataset.mid && !t.dataset.op && !t.dataset.room && t.dataset.dpt === undefined && t.dataset.wpt === undefined && t.dataset.apt === undefined){ meas = {a:p, b:null, tool:'box', add:true}; drag = {k:'meas'}; svg.setPointerCapture(ev.pointerId); plan(); return; }
   if (t.dataset.pt !== undefined && isPoly()){ drag = {k:'pt', i:+t.dataset.pt, moved:false}; }
   else if (t.dataset.dpt !== undefined && sel && sel.k === 'dim'){ drag = {k:'dpt', i:+t.dataset.dpt, moved:false}; }
   else if (t.dataset.wpt !== undefined && sel && sel.k === 'wall'){ drag = {k:'wpt', i:+t.dataset.wpt, moved:false}; }
@@ -2391,6 +2443,10 @@ svg.addEventListener('pointermove', ev => {
     return; }
   const p = svgPt(ev);
   $('cursor').textContent = (p[0]>=0&&p[0]<=S.room.W&&p[1]>=0&&p[1]<=S.room.D) ? `x ${r1(p[0])}, y ${r1(p[1])}` : '';
+  if (drag && drag.k === 'meas' && meas.tool === 'box'){ meas.b = p; plan(); return; }
+  if (drag && drag.k === 'group'){ const dx = snapV(p[0] - drag.p0[0]), dy = snapV(p[1] - drag.p0[1]);
+    for (const [m, js] of drag.orig){ const o = getK(m.k, m.id); if (!o) continue; Object.assign(o, JSON.parse(js)); moveItem(m.k, o, dx, dy); }
+    drag.moved = dx !== 0 || dy !== 0; plan(); stats(); return; }
   if (drag && drag.k === 'meas'){ let q = snapPick(p).p; if (ev.shiftKey) q = square(meas.a, q); meas.b = q; hoverPt = {p:q, kind:snapPick(p).kind};
     const L = segLen(meas.a, q); $('toolHint').textContent = `${r1(L)}" (${ftIn(L)})`; plan(); return; }
   if (!drag){
@@ -2421,6 +2477,12 @@ svg.addEventListener('pointermove', ev => {
 const endDrag = ev => {
   touches.delete(ev.pointerId); if (touches.size < 2) pinch = null;
   if (drag && drag.k==='pan'){ svg.classList.remove('panning'); if (!drag.moved && tool === 'select'){ sel = null; renderAll(); } drag = null; return; }
+  if (drag && drag.k==='group'){ const mv = drag.moved; drag = null; if (mv) commit(`Moved ${msel.length} items.`); else renderAll(); return; }
+  if (drag && drag.k==='meas' && meas && meas.tool === 'box'){ drag = null; const A = meas.a, B = meas.b || meas.a, add = meas.add; meas = null;
+    const x0 = Math.min(A[0],B[0]), x1 = Math.max(A[0],B[0]), y0 = Math.min(A[1],B[1]), y1 = Math.max(A[1],B[1]), inside = q => q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1;
+    const found = []; if (x1 - x0 > 1 || y1 - y0 > 1) for (const k of GROUP_KINDS) for (const o of S[COLL[k]]){ const P = itemPts(k, o); if (P.length && P.every(inside)) found.push({k, id:o.id}); }
+    setSel(add ? [...selList(), ...found] : found); if (tool === 'box') setTool('select');
+    status(sel ? (sel.k === 'multi' ? `${msel.length} items selected. Drag any of them to move the group.` : 'One item selected.') : 'Nothing inside that box.'); renderAll(); return; }
   if (drag && drag.k==='meas'){ drag = null;
     if (!meas.b || segLen(meas.a, meas.b) < 0.5){ meas = null; $('toolHint').textContent = HINT[tool]; plan(); return; }
     const L = segLen(meas.a, meas.b);
@@ -2448,11 +2510,17 @@ svg.addEventListener('wheel', ev => { ev.preventDefault(); const p = svgPt(ev), 
 $('zIn').onclick = () => zoomAt(1/1.4, vb.x+vb.w/2, vb.y+vb.h/2);
 $('zOut').onclick = () => zoomAt(1.4, vb.x+vb.w/2, vb.y+vb.h/2);
 $('zFit').onclick = () => { vb = {...VB0}; setVB(); plan(); };
-function delSel(){ if (!sel || sel.k === 'room') return; const o = selObj(); if (!o) return;
+function rotGroup(){ const b = groupBox(msel); if (!b) return; const c = [r1((b.x0+b.x1)/2), r1((b.y0+b.y1)/2)]; for (const m of msel){ const o = getK(m.k, m.id); if (o) rotItem(m.k, o, c); } commit(`Rotated ${msel.length} items 90°.`); }
+function delSel(){ if (!sel || sel.k === 'room') return;
+  if (sel.k === 'multi'){ const n = msel.length; for (const m of msel){ const o = getK(m.k, m.id); if (!o) continue; S[COLL[m.k]] = S[COLL[m.k]].filter(x => x !== o); if (m.k === 'wall') S.room.openings = S.room.openings.filter(x => x.wall !== o.id); }
+    sel = null; msel = []; commit(`Deleted ${n} items. Undo brings them back.`); return; }
+  const o = selObj(); if (!o) return;
   if (sel.k === 'op') S.room.openings = S.room.openings.filter(x => x !== o); else { const k = COLL[sel.k]; S[k] = S[k].filter(x => x !== o); }
   if (sel.k === 'wall') S.room.openings = S.room.openings.filter(x => x.wall !== o.id);
   sel = null; commit('Deleted. Undo brings it back.'); }
-function dupSel(){ if (!sel || sel.k === 'room') return; const o = selObj(); if (!o) return; const c = JSON.parse(JSON.stringify(o));
+function dupSel(){ if (!sel || sel.k === 'room') return;
+  if (sel.k === 'multi'){ const made = cloneItems(msel, 12, 12); setSel(made); commit(`Duplicated ${made.length} items.`); return; }
+  const o = selObj(); if (!o) return; const c = JSON.parse(JSON.stringify(o));
   if (sel.k === 'op'){ const w = o.b - o.a, L = wallLen(S.room, o.wall); c.id = newId('o'); c.a = o.b + 12 + w <= L ? o.b + 12 : Math.max(0, o.a - 12 - w); c.b = c.a + w; S.room.openings.push(c); sel = {k:'op', id:c.id}; commit('Duplicated.'); return; }
   c.id = newId({eq:'e', ln:'L', duct:'k', dim:'m', note:'n', util:'u', wall:'w', area:'r'}[sel.k]);
   if (c.pts) c.pts = c.pts.map(q => [q[0]+12, q[1]+12]); if (c.a){ c.a = [c.a[0]+12, c.a[1]+12]; c.b = [c.b[0]+12, c.b[1]+12]; }
@@ -2466,12 +2534,18 @@ document.addEventListener('keydown', ev => {
   if (mod && ev.key.toLowerCase()==='z'){ ev.preventDefault(); jump(ev.shiftKey?1:-1); return; }
   if (mod && ev.key.toLowerCase()==='y'){ ev.preventDefault(); jump(1); return; }
   if (mod && ev.key.toLowerCase()==='d'){ ev.preventDefault(); dupSel(); return; }
+  if (mod && ev.key.toLowerCase()==='c'){ const L = selList(); if (L.length){ clip = L.map(m => ({k:m.k, id:m.id})); pasteN = 0; status(`Copied ${L.length} item${L.length > 1 ? 's' : ''}. Ctrl+V pastes.`); } return; }
+  if (mod && ev.key.toLowerCase()==='v'){ if (!clip) return; ev.preventDefault(); pasteN++; const made = cloneItems(clip.filter(m => getK(m.k, m.id)), 24*pasteN, 24*pasteN); setSel(made); commit(`Pasted ${made.length} item${made.length > 1 ? 's' : ''}.`); return; }
+  if (mod && ev.key.toLowerCase()==='a'){ ev.preventDefault(); const all = []; for (const k of GROUP_KINDS) for (const o of S[COLL[k]]) all.push({k, id:o.id}); setSel(all); renderAll(); status(`${all.length} items selected.`); return; }
   if (ev.key === ' '){ if (!spaceDown && ev.target === document.body) ev.preventDefault(); spaceDown = true; return; }
-  if (!mod && !ev.altKey){ const tk = {v:'select', m:'measure', d:'dim', t:'note', k:'duct', u:'util', w:'wall', o:'area'}[ev.key.toLowerCase()]; if (tk){ setTool(tk); return; } }
+  if (!mod && !ev.altKey){ const tk = {v:'select', b:'box', m:'measure', d:'dim', t:'note', k:'duct', u:'util', w:'wall', o:'area'}[ev.key.toLowerCase()]; if (tk){ setTool(tk); return; } }
   if (ev.key === 'Enter' && ductDraft){ finishDuct(); return; }
   if (ev.key === 'Enter' && wallDraft){ finishWall(); return; }
+  if (!mod && ev.key.toLowerCase() === 'r' && sel && sel.k === 'multi'){ rotGroup(); return; }
   if (!mod && ev.key.toLowerCase() === 'r' && sel && sel.k === 'eq'){ const b = insp.querySelector('[data-a="rot"]'); if (b) b.click(); return; }
   if ((ev.key === 'Delete' || ev.key === 'Backspace') && sel){ ev.preventDefault(); delSel(); return; }
+  if (sel && sel.k === 'multi' && ev.key.startsWith('Arrow')){ ev.preventDefault(); const st = ev.shiftKey ? 6 : Math.max(1, snapStep), dx = ev.key === 'ArrowLeft' ? -st : ev.key === 'ArrowRight' ? st : 0, dy = ev.key === 'ArrowUp' ? -st : ev.key === 'ArrowDown' ? st : 0;
+    for (const m of msel){ const o2 = getK(m.k, m.id); if (o2) moveItem(m.k, o2, dx, dy); } commit(); return; }
   const o = selObj();
   if (o && 'x' in o && ev.key.startsWith('Arrow')){ ev.preventDefault(); const st = ev.shiftKey ? 6 : Math.max(1, snapStep);
     if (ev.key==='ArrowLeft') o.x = r1(o.x-st); if (ev.key==='ArrowRight') o.x = r1(o.x+st); if (ev.key==='ArrowUp') o.y = r1(o.y-st); if (ev.key==='ArrowDown') o.y = r1(o.y+st); commit(); }
@@ -2533,6 +2607,21 @@ function inspector(){
       <li>Label (T) puts text on the plan. Utility (U) places outlets, air drops, extinguishers and the like. Duct (K) draws a duct run.</li>
       <li>${STANDALONE ? 'Save writes your layout file; Save as… makes a copy under a new name.' : 'Save layout keeps your changes on this page.'} Your browser also keeps a draft as you work.</li>
       <li>Download DXF gives a CAD file with a layer for each kind of thing.${STANDALONE ? '' : " It saves as .txt because this page can't save .dxf; rename it to .dxf."}</li></ul>`;
+    return;
+  }
+  if (sel.k === 'multi'){
+    const cnt = {}; for (const m of msel) cnt[m.k] = (cnt[m.k] || 0) + 1;
+    const eqN = cnt.eq || 0, b = groupBox(msel);
+    insp.innerHTML = `<h3>${msel.length} items selected</h3>
+      <p class="help" style="margin-top:0">${Object.entries(cnt).map(([k,n]) => `${n} ${KNAME[k][n === 1 ? 0 : 1]}`).join(', ')}. Together they cover ${b ? `${r1(b.x1-b.x0)}" × ${r1(b.y1-b.y0)}"` : ''}.</p>
+      <div class="row">${'<label>Move across (x)<input type="number" step="1" id="gDx" value="0"></label><label>Move down (y)<input type="number" step="1" id="gDy" value="0"></label>'}</div>
+      <div class="btns"><button data-a="gmove">Move by these amounts</button></div>
+      ${eqN >= 2 ? `<h3 style="margin-top:12px">Line up the equipment</h3>
+      <div class="btns"><button data-a="al-left">Left edges</button><button data-a="al-right">Right edges</button><button data-a="al-cx">Centers across</button></div>
+      <div class="btns"><button data-a="al-top">Top edges</button><button data-a="al-bottom">Bottom edges</button><button data-a="al-cy">Centers down</button></div>
+      ${eqN >= 3 ? `<div class="btns"><button data-a="sp-x">Space evenly across</button><button data-a="sp-y">Space evenly down</button></div>` : ''}` : ''}
+      <div class="btns" style="margin-top:12px"><button data-a="grot">Rotate 90°</button><button data-a="gdup">Duplicate</button><button data-a="gdel">Delete</button></div>
+      <p class="help">Drag any selected item to move them all. Arrow keys nudge the group, R rotates it, Ctrl+C and Ctrl+V copy and paste, Delete removes it. Shift+click adds or drops one item; click empty floor to clear.</p>`;
     return;
   }
   const o = selObj(), btns = (extra) => `<div class="btns">${extra||''}<button data-a="dup">Duplicate</button><button data-a="del">Delete</button></div>`;
@@ -2608,12 +2697,12 @@ function inspector(){
       <label class="chk"><input type="checkbox" data-f="hood" ${e.hood?'checked':''}> Exhaust hood</label>
       <label class="chk"><input type="checkbox" data-f="plenum" ${e.plenum?'checked':''}> Exhaust plenum (box with a duct up to the ceiling)</label>
       <label class="chk"><input type="checkbox" data-f="zone" ${e.zone?'checked':''}> Floor zone only (no height, hatched)</label>
-      <div class="row one"><label>Notes (printed in the equipment list)<input type="text" data-f="note" value="${esc(e.note||'')}"></label></div>
+      <div class="row"><label>Price, each<input type="number" step="1" min="0" data-f="price" value="${+e.price || 0}"></label><label>Notes (printed in the equipment list)<input type="text" data-f="note" value="${esc(e.note||'')}"></label></div>
       ${e.zone || e.plenum ? '' : `<div class="row">${num('port','Dust port diameter',e.port||0,0.5)}${num('cfm','Needs CFM',e.cfm||0,10)}</div>`}
       ${(e.cat==='booth' || /booth|finisher|spray/i.test(e.n) || e.hz || e.hzF) ? `<div class="row">${num('hz','Classified area beyond every side',e.hz||0,1)}${num('hzF','Extra beyond the open face',e.hzF||0,1)}</div><p class="help" style="margin-top:0">Enter the distances your fire marshal or NFPA 33 gives for this booth. The editor draws the area and warns about motors, sensors, outlets and lights inside it.</p>` : ''}
       <label class="chk"><input type="checkbox" data-f="collector" ${e.collector?'checked':''}> Dust collector</label>
       ${e.collector ? collectorFields(e) : ''}
-      ${btns('<button data-a="rot">Rotate 90°</button>')}
+      ${btns(`<button data-a="rot">Rotate 90°</button><button data-a="lib">${LIB.some(x => x.n.toLowerCase() === String(e.n).toLowerCase()) ? 'Update in my equipment' : 'Save to my equipment'}</button>`)}
       <p class="help">Arrow keys move it by the snap step; hold Shift for 6". The orange dashed area is where the operator stands; the aisle check does not count it as blocked.</p>`;
   } else if (sel.k==='ln'){
     const l = o;
@@ -2870,7 +2959,7 @@ insp.addEventListener('change', ev => {
     else if (t.type==='number'){
       if ((f==='startZ' || f==='endZ') && t.value.trim()===''){ o[f] = ''; }
       else { const v = parseFloat(t.value); if (!isFinite(v)) return;
-        if (['w','d','h','clr','hz','hzF'].includes(f)) o[f] = Math.max(0, v);
+        if (['w','d','h','clr','hz','hzF','price'].includes(f)) o[f] = Math.max(0, v);
         else if (['pitch','dia','fs','partLen','partW','railH'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
         else if (['drop','cycle','dwellReq'].includes(f)){ o[f] = Math.max(0, v); }
         else o[f] = v; } }
@@ -2890,7 +2979,25 @@ insp.addEventListener('change', ev => {
   if (t.dataset.dx!==undefined || t.dataset.dy!==undefined){ const i = +(t.dataset.dx ?? t.dataset.dy), v = parseFloat(t.value); if (!isFinite(v)) return; const k = i ? 'b' : 'a'; o[k] = [...o[k]]; o[k][t.dataset.dx!==undefined?0:1] = v; commit(); }
 });
 insp.addEventListener('click', ev => {
-  const t = ev.target.closest('button'); if (!t) return; const o = selObj(); if (!o) return; const a = t.dataset.a;
+  const t = ev.target.closest('button'); if (!t) return;
+  if (sel && sel.k === 'multi'){ const a = t.dataset.a;
+    if (a === 'grot') return rotGroup();
+    if (a === 'gdup') return dupSel();
+    if (a === 'gdel') return delSel();
+    if (a === 'gmove'){ const dx = parseFloat($('gDx').value) || 0, dy = parseFloat($('gDy').value) || 0; if (!dx && !dy) return; for (const m of msel){ const o2 = getK(m.k, m.id); if (o2) moveItem(m.k, o2, dx, dy); } commit(`Moved ${msel.length} items.`); return; }
+    const eqs = msel.filter(m => m.k === 'eq').map(m => getK('eq', m.id)).filter(Boolean);
+    if (a && a.startsWith('al-') && eqs.length >= 2){
+      const minX = Math.min(...eqs.map(e => e.x)), maxX = Math.max(...eqs.map(e => e.x + e.w)), minY = Math.min(...eqs.map(e => e.y)), maxY = Math.max(...eqs.map(e => e.y + e.d));
+      const cx = r1(eqs.reduce((s,e) => s + e.x + e.w/2, 0)/eqs.length), cy = r1(eqs.reduce((s,e) => s + e.y + e.d/2, 0)/eqs.length);
+      for (const e of eqs){ if (a === 'al-left') e.x = minX; if (a === 'al-right') e.x = r1(maxX - e.w); if (a === 'al-top') e.y = minY; if (a === 'al-bottom') e.y = r1(maxY - e.d); if (a === 'al-cx') e.x = r1(cx - e.w/2); if (a === 'al-cy') e.y = r1(cy - e.d/2); }
+      commit('Lined up.'); return; }
+    if ((a === 'sp-x' || a === 'sp-y') && eqs.length >= 3){
+      const X = a === 'sp-x', pos = e => X ? e.x : e.y, size = e => X ? e.w : e.d, set = (e, v) => { if (X) e.x = r1(v); else e.y = r1(v); };
+      const L = eqs.slice().sort((p, q) => pos(p) - pos(q)), start = pos(L[0]), end = pos(L[L.length-1]) + size(L[L.length-1]), gap = (end - start - L.reduce((s,e) => s + size(e), 0))/(L.length - 1);
+      let cur = start; for (const e of L){ set(e, cur); cur += size(e) + gap; }
+      commit(gap < 0 ? 'Spaced evenly, but they overlap: spread the end ones apart first.' : `Spaced evenly, ${r1(gap)}" apart.`); return; }
+    return; }
+  const o = selObj(); if (!o) return; const a = t.dataset.a;
   if (t.dataset.pick){ sel = {k:'op', id:t.dataset.pick}; renderAll(); return; }
   if (t.dataset.pickk){ const [k, id] = t.dataset.pickk.split(':'); sel = {k, id}; renderAll(); return; }
   if (a === 'walls' && sel.k === 'area'){ const r = o, R = S.room, tw = lastWallT, near = (u, v) => Math.abs(u - v) < 2;
@@ -2908,6 +3015,7 @@ insp.addEventListener('click', ev => {
   if (a === 'room'){ sel = {k:'room'}; renderAll(); return; }
   if (a==='dup') return dupSel();
   if (a==='del') return delSel();
+  if (sel.k==='eq' && a==='lib'){ const r = libAdd(o); o.lib = (LIB.find(x => x.n.toLowerCase() === String(o.n).toLowerCase()) || {}).id; status(r === 'updated' ? `Updated ${o.n} in your equipment.` : `Saved ${o.n} to your equipment. It is now at the top of Add equipment.`); renderAll(); return; }
   if (sel.k==='eq' && a==='rot'){ const e = o, cx = e.x+e.w/2, cy = e.y+e.d/2; [e.w,e.d] = [e.d,e.w]; e.x = r1(cx-e.w/2); e.y = r1(cy-e.d/2); e.face = {none:'none',top:'right',right:'bottom',bottom:'left',left:'top'}[e.face||'none']; commit('Rotated.'); }
   if (o.pts){
     if (t.dataset.del!==undefined){ const min = o.closed?3:2; if (o.pts.length<=min){ status(`A ${o.closed?'loop':'line'} needs at least ${min} points.`); return; } o.pts.splice(+t.dataset.del,1); commit('Point removed.'); }
@@ -2916,14 +3024,36 @@ insp.addEventListener('click', ev => {
   }
 });
 const newId = p => { let i = 1; const used = new Set([...Object.values(COLL).flatMap(k => (S[k]||[]).map(x => x.id)), ...S.room.openings.map(o => o.id)]); while (used.has(p+i)) i++; return p+i; };
-{ const groups = [...new Set(CATALOG.map(c => c.g))];
-  $('addEq').innerHTML = '<option value="">Choose…</option>' + groups.map(g => `<optgroup label="${esc(g)}">${CATALOG.map((c,i) => c.g===g ? `<option value="${i}">${esc(c.n)}${c.zone?'':` (${c.w}×${c.d}×${c.h}")`}</option>` : '').join('')}</optgroup>`).join('');
+/* ---------- my equipment: a library kept in this browser and carried inside each saved layout ---------- */
+const LIB_KEY = 'shop-builder-library', LIB_FIELDS = ['n','w','d','h','cat','face','clr','port','cfm','hood','plenum','zone','price','note','hz','hzF','collector','hp','curve','fanEff','filterSP'];
+let LIB = []; try { LIB = JSON.parse(localStorage.getItem(LIB_KEY) || '[]'); if (!Array.isArray(LIB)) LIB = []; } catch(e){ LIB = []; }
+const libSave = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(LIB)); } catch(e){} fillCatalog(); renderLib(); };
+const libPick = e => { const o = {}; for (const k of LIB_FIELDS) if (e[k] !== undefined && e[k] !== '' && e[k] !== false) o[k] = JSON.parse(JSON.stringify(e[k])); return o; };
+function libAdd(e){ const o = libPick(e), i = LIB.findIndex(x => x.n.toLowerCase() === String(e.n).toLowerCase()); if (i >= 0){ o.id = LIB[i].id; LIB[i] = o; } else { o.id = 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); LIB.push(o); } libSave(); return i >= 0 ? 'updated' : 'added'; }
+function libMerge(list){ let n = 0; for (const x of list || []){ if (!x || !x.n || !(x.w > 0) || !(x.d > 0)) continue; if (!LIB.some(y => y.n.toLowerCase() === String(x.n).toLowerCase())){ LIB.push({...x, id: x.id || ('L' + Date.now().toString(36) + n)}); n++; } } if (n) libSave(); return n; }
+const money = v => (+v > 0) ? '$' + Math.round(+v).toLocaleString('en-US') : '';
+function fillCatalog(){
+  const groups = [...new Set(CATALOG.map(c => c.g))];
+  $('addEq').innerHTML = '<option value="">Choose…</option>'
+    + (LIB.length ? `<optgroup label="My equipment">${LIB.map(c => `<option value="L:${esc(c.id)}">${esc(c.n)} (${c.w}×${c.d}${c.zone ? '' : '×' + c.h}")${c.price ? ' ' + money(c.price) : ''}</option>`).join('')}</optgroup>` : '')
+    + groups.map(g => `<optgroup label="${esc(g)}">${CATALOG.map((c,i) => c.g===g ? `<option value="${i}">${esc(c.n)}${c.zone?'':` (${c.w}×${c.d}×${c.h}")`}</option>` : '').join('')}</optgroup>`).join(''); }
+function renderLib(){
+  const el = $('libList'); if (!el) return;
+  el.innerHTML = LIB.length ? `<div class="scroll"><table><thead><tr><th>Item</th><th class="n">Size</th><th class="n">Dust port</th><th class="n">CFM</th><th class="n">Price</th><th></th></tr></thead><tbody>${LIB.map(c => `<tr><td>${esc(c.n)}${c.note ? `<div style="font-size:12px;color:var(--mute)">${esc(c.note)}</div>` : ''}</td><td class="n">${c.w}×${c.d}${c.zone ? '' : '×' + c.h}"</td><td class="n">${c.port ? c.port + '"' : ''}</td><td class="n">${c.cfm || ''}</td><td class="n">${money(c.price)}</td><td class="n"><button data-libdel="${esc(c.id)}" aria-label="Remove ${esc(c.n)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`
+    : '<p>Nothing saved yet. Select a piece of equipment, type in your own machine\'s size, dust port, CFM and price, then press "Save to my equipment".</p>'; }
+{ fillCatalog();
   $('utilKind').innerHTML = Object.entries(UTIL).map(([k,v]) => `<option value="${k}">${esc(v.n)}</option>`).join('');
   $('utilKind').onchange = () => setTool('util'); }
-$('addEq').onchange = ev => { const c = CATALOG[+ev.target.value]; ev.target.value = ''; if (!c) return;
-  const e = {id:newId('e'), n:c.n, port:c.port||0, cfm:c.cfm||0, ...(c.collector ? {collector:true, hp:c.hp, curve:FAN_PRESET.hp5.curve.map(x=>[...x]), fanEff:0.6, filterSP:0} : {}), x:Math.round(vb.x+vb.w/2 - c.w/2), y:Math.round(vb.y+vb.h/2 - c.d/2), w:c.w, d:c.d, h:c.h, hood:!!c.hood, plenum:!!c.plenum, zone:!!c.zone, face:c.face||'none', clr:c.clr||0, cat:c.cat||''};
+$('addEq').onchange = ev => { const v = ev.target.value; ev.target.value = ''; const lib = v.startsWith('L:') ? LIB.find(x => x.id === v.slice(2)) : null, c = lib || CATALOG[+v]; if (!c) return;
+  const e = {id:newId('e'), n:c.n, port:c.port||0, cfm:c.cfm||0, ...(c.collector ? {collector:true, hp:c.hp, curve:(c.curve || FAN_PRESET.hp5.curve).map(x=>[...x]), fanEff:c.fanEff||0.6, filterSP:c.filterSP||0} : {}), ...(lib ? {price:lib.price||0, note:lib.note||'', hz:lib.hz||0, hzF:lib.hzF||0, lib:lib.id} : {}), x:Math.round(vb.x+vb.w/2 - c.w/2), y:Math.round(vb.y+vb.h/2 - c.d/2), w:c.w, d:c.d, h:c.h, hood:!!c.hood, plenum:!!c.plenum, zone:!!c.zone, face:c.face||'none', clr:c.clr||0, cat:c.cat||''};
   e.x = Math.max(0, Math.min(S.room.W - e.w, e.x)); e.y = Math.max(0, Math.min(S.room.D - e.d, e.y));
-  S.equip.push(e); sel = {k:'eq', id:e.id}; setTool('select'); commit(`Added ${c.n}. The size is typical; type your machine's numbers on the right.`); };
+  S.equip.push(e); sel = {k:'eq', id:e.id}; setTool('select'); commit(lib ? `Added ${c.n} from your equipment.` : `Added ${c.n}. The size is typical; type your machine's numbers on the right, then save it to your equipment.`); };
+$('libList').addEventListener('click', ev => { const b = ev.target.closest('button[data-libdel]'); if (!b) return; const x = LIB.find(y => y.id === b.dataset.libdel); LIB = LIB.filter(y => y !== x); libSave(); if (x) status(`Removed ${x.n} from your equipment. Equipment already on the plan stays.`); });
+$('libExport').onclick = () => offer('my-equipment.json', JSON.stringify({app:'shop-layout-editor', kind:'equipment-library', saved:new Date().toISOString(), items:LIB}, null, 1));
+$('libImport').onclick = () => $('libFile').click();
+$('libFile').onchange = async ev => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!f) return;
+  try { const j = JSON.parse(await f.text()), items = j.items || (j.layout && j.layout.library) || j.library || []; const n = libMerge(items); status(n ? `Added ${n} item${n > 1 ? 's' : ''} to your equipment.` : 'Nothing new in that file; items with the same names are already in your equipment.'); }
+  catch(e){ status(`${f.name} is not an equipment file from this editor.`); } };
 $('addLn').onclick = () => { const l = {id:newId('L'), name:'New conveyor line', color:'#0f8b8d', aci:4, pitch:12, closed:false, loaded:true, role:'', part:'part', partLen:24, partW:3, railH:Math.max(30, Math.min(90, S.room.H - 6)), drop:5, cycle:0, dwellReq:0, pts:[[S.room.W/2-30, S.room.D/2],[S.room.W/2+30, S.room.D/2]]}; S.lines.push(l); sel = {k:'ln', id:l.id}; commit('Added. Drag its points or add more.'); };
 $('undo').onclick = () => jump(-1); $('redo').onclick = () => jump(1);
 $('dots').onchange = e => { showDots = e.target.checked; plan(); };
@@ -2955,11 +3085,14 @@ function stats(){
   $('dcOut').innerHTML = dcSection();
   const chains = S.lines.filter(isChain);
   $('convParts').innerHTML = chains.length ? chains.map(l => `<h3 style="font-size:16px;margin:14px 0 6px">${esc(l.name)}</h3><div class="scroll"><table><thead><tr><th>Part</th><th class="n">Qty</th><th>Note</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(String(r[1]))}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>`).join('') : '<p>No roller-chain loops yet. Select a conveyor line and set its type to "Roller-chain loop with sprockets".</p>';
-  $('sched').tBodies[0].innerHTML = schedRows().map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`).join('');
+  const sr = schedRows(), tot = S.equip.reduce((s, e) => s + (+e.price || 0), 0), unpriced = S.equip.filter(e => !(+e.price > 0) && !e.zone).length;
+  $('sched').tBodies[0].innerHTML = sr.map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td><td class="n">${esc(r[5])}</td></tr>`).join('')
+    + (tot > 0 ? `<tr><td colspan="5"><b>Equipment total</b>${unpriced ? ` <span style="color:var(--mute)">(${unpriced} item${unpriced > 1 ? 's' : ''} without a price)</span>` : ''}</td><td class="n"><b>${money(tot)}</b></td></tr>` : '');
+  renderLib();
 }
 function schedRows(){
-  const rows = S.equip.map(e => [e.n, e.zone ? `${r1(e.w)}" × ${r1(e.d)}" floor zone` : `${r1(e.w)}" × ${r1(e.d)}"`, e.zone ? '' : `${r1(e.h)}"`, `${r1(e.x)}, ${r1(e.y)}`, [e.hood?'hood':'', e.plenum?'exhaust plenum':'', (+e.clr>0 && e.face!=='none') ? `${e.clr}" working zone` : '', e.note||''].filter(Boolean).join('; ')]);
-  for (const u of S.utils){ const U = UTIL[u.kind] || UTIL.power; rows.push([U.n + (u.label ? ` (${u.label})` : ''), '', `${r1(u.z ?? U.z)}"`, `${r1(u.x)}, ${r1(u.y)}`, '']); }
+  const rows = S.equip.map(e => [e.n, e.zone ? `${r1(e.w)}" × ${r1(e.d)}" floor zone` : `${r1(e.w)}" × ${r1(e.d)}"`, e.zone ? '' : `${r1(e.h)}"`, `${r1(e.x)}, ${r1(e.y)}`, [e.hood?'hood':'', e.plenum?'exhaust plenum':'', (+e.clr>0 && e.face!=='none') ? `${e.clr}" working zone` : '', e.note||''].filter(Boolean).join('; '), money(e.price)]);
+  for (const u of S.utils){ const U = UTIL[u.kind] || UTIL.power; rows.push([U.n + (u.label ? ` (${u.label})` : ''), '', `${r1(u.z ?? U.z)}"`, `${r1(u.x)}, ${r1(u.y)}`, '', '']); }
   return rows;
 }
 
@@ -3044,7 +3177,7 @@ async function offer(filename, data){
   catch(e){ const c = e && e.code; status(c==='declined' ? 'Download cancelled.' : c==='rate_limited' ? 'A save is already waiting for you to confirm.' : 'This view cannot save files. Use Copy DXF instead.'); }
 }
 const fileBase = () => (S.name || 'shop-layout').replace(/[^\w\- ]+/g,'').trim().replace(/\s+/g,'-').toLowerCase() || 'shop-layout';
-const layoutJSON = () => JSON.stringify({app:'shop-layout-editor', version:1, saved:new Date().toISOString(), layout:S}, null, 1);
+const layoutJSON = () => { const used = new Set(S.equip.map(e => e.lib).filter(Boolean)); return JSON.stringify({app:'shop-layout-editor', version:1, saved:new Date().toISOString(), layout:S, library: LIB.filter(x => used.has(x.id) || S.equip.some(e => e.n.toLowerCase() === x.n.toLowerCase()))}, null, 1); };
 const markSaved = () => { SAVED_NORM = JSON.stringify(S); dirty = false; try { localStorage.removeItem(DRAFT_KEY); } catch(e){} };
 async function saveToHandle(h){ const w = await h.createWritable(); await w.write(layoutJSON()); await w.close(); fileHandle = h; markSaved(); status(`Saved to ${h.name}.`); }
 async function saveAs(){
@@ -3058,6 +3191,7 @@ $('dxfSave').onclick = () => offer(fileBase() + (STANDALONE ? '.dxf' : '.dxf.txt
 $('fileSave').onclick = () => saveAs();
 async function openLayoutText(name, text, handle){
   try { const j = JSON.parse(text), L = j.layout || j; if (!L.room || !(L.room.W > 0) || !(L.room.D > 0)) throw 0;
+    const added = libMerge(j.library); if (added) setTimeout(() => status(`Opened ${name}. It added ${added} item${added > 1 ? 's' : ''} to your equipment.`), 0);
     S = normS(L); sel = null; setTool('select'); fileHandle = handle || null;
     if (STANDALONE){ const j = JSON.stringify(S); hist.length = 0; hist.push(j); hpos = 0; ver++; SAVED_NORM = j; dirty = false; try { localStorage.removeItem(DRAFT_KEY); } catch(e){} renderAll(); status(`Opened ${name}.`); }
     else commit(`Opened ${name}. Press Save layout to keep it on this page.`); }
@@ -3122,7 +3256,7 @@ async function makePDF(){
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Equipment', xR, y2); y2 += 13; doc.setFont('helvetica','normal'); doc.setFontSize(8);
   for (const e of S.equip){ const ls = doc.splitTextToSize(`${e.n}: ${r1(e.w)}" × ${r1(e.d)}"${e.h?`, ${r1(e.h)}" tall`:''}, x ${r1(e.x)}", y ${r1(e.y)}"${e.hood?', hood':''}`, PW - M - xR); doc.text(ls, xR, y2); y2 += ls.length*10 + 2; }
   // page 3: ducts, equipment and utilities, when there is anything beyond the basics
-  if (S.ducts.length || S.utils.length || S.lines.some(isChain) || S.equip.some(e => e.note || +e.clr > 0)){
+  if (S.ducts.length || S.utils.length || S.lines.some(isChain) || S.equip.some(e => e.note || +e.clr > 0 || +e.price > 0)){
     doc.addPage(); head(name, `${today}  ·  Ducts, equipment and utilities`); y = M+56;
     if (S.ducts.length) table(`Duct runs (equivalent length counts each 90° elbow as ${S.elbowD} diameters)`, ['Duct','Diameter','Height','Straight','Elbows','Equivalent'],
       S.ducts.map(du => { const st = ductStats(du); return [du.name + (du.serves ? ` (${du.serves})` : ''), du.dia+'"', du.z+'"', r1(st.len/12)+' ft', st.elbows, r1(st.eq/12)+' ft']; }), [250,70,70,80,60,80]);
@@ -3134,9 +3268,10 @@ async function makePDF(){
     if (y > PH - 120){ doc.addPage(); y = M+20; }
     const rows = schedRows();
     doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(17); doc.text('Equipment and utilities', M, y); y += 14;
-    const wE = [220,110,60,90,240]; doc.setFontSize(9); let x = M; ['Item','Footprint','Height','Position x, y','Notes'].forEach((c,i) => { doc.text(c, x, y); x += wE[i]; });
+    const wE = [200,100,50,80,190,80]; doc.setFontSize(9); let x = M; ['Item','Footprint','Height','Position x, y','Notes','Price'].forEach((c,i) => { doc.text(c, x, y); x += wE[i]; });
     y += 4; doc.setDrawColor(17); doc.line(M, y, PW-M, y); y += 11; doc.setFont('helvetica','normal');
     for (const r of rows){ if (y > PH - M){ doc.addPage(); y = M+20; } x = M; let hmax = 1; r.forEach((v,i) => { const ls = doc.splitTextToSize(String(v), wE[i]-8); doc.text(ls, x, y); hmax = Math.max(hmax, ls.length); x += wE[i]; }); y += (hmax-1)*10 + 4; doc.setDrawColor(215); doc.line(M, y, PW-M, y); y += 11; }
+    { const tot = S.equip.reduce((s, e) => s + (+e.price || 0), 0); if (tot > 0){ if (y > PH - M){ doc.addPage(); y = M+20; } doc.setFont('helvetica','bold'); doc.text('Equipment total', M, y); doc.text(money(tot), M + wE.slice(0,5).reduce((s,v)=>s+v,0), y); doc.setFont('helvetica','normal'); y += 16; } }
   }
   return doc.output('blob');
 }
@@ -3182,15 +3317,17 @@ window.addEventListener('beforeunload', ev => { if (dirty){ ev.preventDefault();
 
 /* ---------- 3D ---------- */
 const host = $('three');
-let TAG = null, scene, camera, renderer, controls, dyn, has3d = typeof THREE !== 'undefined' && THREE.OrbitControls;
+const webglOK = (() => { try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl') || c.getContext('experimental-webgl'))); } catch(e){ return false; } })();
+let TAG = null, scene, camera, renderer, controls, dyn, has3d = typeof THREE !== 'undefined' && THREE.OrbitControls && webglOK;
+if (has3d){ try { renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); } catch(e){ has3d = false; } }
 if (has3d){
-  scene = new THREE.Scene(); renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); host.appendChild(renderer.domElement);
+  scene = new THREE.Scene(); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); host.appendChild(renderer.domElement);
   camera = new THREE.PerspectiveCamera(45,1,1,5000); controls = new THREE.OrbitControls(camera, renderer.domElement);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8178, 0.75)); const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(-120,300,260); scene.add(sun);
   dyn = new THREE.Group(); scene.add(dyn);
   const ro = new ResizeObserver(() => { const w = host.clientWidth, h = host.clientHeight; renderer.setSize(w,h,false); renderer.domElement.style.width='100%'; renderer.domElement.style.height='100%'; camera.aspect = w/h; camera.updateProjectionMatrix(); }); ro.observe(host);
   (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene,camera); })();
-} else host.innerHTML = '<p class="note">The 3D view could not load here.</p>';
+} else { host.style.minHeight = '0'; host.innerHTML = `<p class="note" style="padding:16px">${webglOK ? 'The 3D view could not load here.' : 'The 3D view needs WebGL, which this browser has turned off (Lockdown Mode on iPhone and iPad does this, and so does turning off hardware acceleration). Everything else works: the plan, checks, dust collection and PDF and DXF downloads. Open the file on another device to see the 3D view.'}</p>`; }
 const CATCOL = {machine:0x5d6a75, booth:0x9ea4a8, bench:0xb9a582, storage:0x8c7a5b, safety:0xe2c22b, utility:0x6f8f9c, building:0xd8c7a3};
 const eqCol = e => CATCOL[e.cat] || (/laser/i.test(e.n)?0x3b3b3b : /cabinet/i.test(e.n)?0xe2c22b : /booth|finisher/i.test(e.n)?0x9ea4a8 : 0xb9a582);
 function build3d(){
@@ -3297,7 +3434,7 @@ function view(k){ if (!has3d) return; const W = S.room.W, D = S.room.D, s = Math
   else if (k==='office'){ camera.position.set(W/2+40*s,200*s,-230*s); controls.target.set(W/2,30,D/2); }
   else { camera.position.set(W/2-60*s,210*s,D+240*s); controls.target.set(W/2,30,D/2); }
   controls.update(); }
-const tagMatch = tg => tg && sel && tg.k === sel.k && (tg.k === 'room' || tg.id === sel.id);
+const tagMatch = tg => tg && sel && ((tg.k === sel.k && (tg.k === 'room' || tg.id === sel.id)) || inMulti(tg.k, tg.id));
 function highlight3d(){ if (!has3d) return; for (const o of dyn.children) if (tagMatch(o.userData.tag) && o.material && o.material.emissive){ o.material = o.material.clone(); o.material.emissive = new THREE.Color(0x0a5cff); o.material.emissiveIntensity = .45; } }
 /* ---------- editing in the 3D view ---------- */
 if (has3d){
@@ -3331,7 +3468,8 @@ if (has3d){
     if (!d3) return; const D3 = d3; d3 = null; controls.enabled = true;
     if (D3.obj && D3.moved){ guides = []; commit(D3.k === 'eq' ? 'Equipment moved.' : 'Utility moved.'); build3d(); return; }
     if (Math.hypot(ev.clientX-D3.x, ev.clientY-D3.y) < 4){ const h = D3.hit;
-      sel = h ? (h.tag.k === 'room' ? {k:'room'} : {k: h.tag.k, id: h.tag.id}) : null; renderAll(); build3d(); }
+      if (ev.shiftKey && h && GROUP_KINDS.includes(h.tag.k)){ const L = selList(), i = L.findIndex(m => m.k === h.tag.k && m.id === h.tag.id); if (i >= 0) L.splice(i, 1); else L.push({k:h.tag.k, id:h.tag.id}); setSel(L); }
+      else sel = h ? (h.tag.k === 'room' ? {k:'room'} : {k: h.tag.k, id: h.tag.id}) : null; renderAll(); build3d(); }
   };
   host.addEventListener('pointerup', up3); host.addEventListener('pointercancel', up3);
   host.addEventListener('pointermove', ev => { if (d3) return; const h = pick(ev); cv.style.cursor = h && (h.tag.k === 'eq' || h.tag.k === 'util') ? 'move' : h ? 'pointer' : ''; });
@@ -3344,7 +3482,7 @@ $('vWalk').onclick = () => { if (!has3d) return; const W = S.room.W, D = S.room.
 if (has3d) controls.minDistance = 1;
 function toggleMax(el, btn){
   const on = !el.classList.contains('max');
-  if (el.id === 'view3d'){ if (on) el.insertBefore(insp, el.querySelector('.note')); else $('workArea').appendChild(insp); }
+  if (el.id === 'view3d'){ if (on) el.insertBefore(insp, el.querySelector(':scope > .note')); else $('workArea').appendChild(insp); }
   el.classList.toggle('max', on); btn.textContent = on ? 'Exit full screen' : 'Full screen'; document.body.style.overflow = on ? 'hidden' : '';
   if (on && el.requestFullscreen) el.requestFullscreen().catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});

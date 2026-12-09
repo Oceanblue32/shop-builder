@@ -12,6 +12,9 @@ Open `dist/shop-builder.html` in Chrome or Edge. Double-clicking it works.
 - **New layout** starts an empty building.
 - **Download PDF** makes a printable two- or three-page drawing. **Download DXF** makes a CAD drawing with a layer for each kind of thing.
 
+- **Select area** (B), or Shift+drag on empty floor, selects everything inside a box. Shift+click adds or drops one item. Drag any selected item to move the group; R rotates it, Ctrl+C and Ctrl+V copy and paste, Ctrl+A selects everything, Delete removes it. The panel can line up and evenly space equipment.
+- **My equipment** keeps your own machines with real sizes, dust ports, CFM and prices. Select a piece of equipment and press **Save to my equipment**; it then sits at the top of Add equipment. Each saved layout carries a copy of the items it uses, and **Export my equipment** writes the whole list to a file to share or move to another computer.
+
 The browser also keeps a draft as you work. If the page closes before you save, it offers to restore the draft the next time it opens.
 
 It opens with a sample woodshop so there is something to explore. Press **New layout** to start your own, or **Help** to see the getting-started steps again. "Layouts to start from", at the bottom of the page, holds the sample and an empty building.
