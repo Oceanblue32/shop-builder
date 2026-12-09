@@ -94,6 +94,8 @@ details.show>summary::-webkit-details-marker{display:none}
 details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;background:var(--panel);border:1px solid var(--ink);border-radius:4px;padding:8px 12px;min-width:250px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
 #plan.tool-box,#plan.tool-wall,#plan.tool-area,#plan.tool-measure,#plan.tool-dim,#plan.tool-duct,#plan.tool-util,#plan.tool-note{cursor:crosshair}
 .readout{font-variant-numeric:tabular-nums}
+  #budget input.pr.ref::placeholder { color: var(--mute); font-style: italic; opacity: 1; }
+  #budget .refa { font-size: 11px; color: var(--mute); }
 </style>
 </head>
 <body>
@@ -244,7 +246,8 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
     <p>A materials takeoff from everything marked New: framing and drywall from inside walls, doors, boxes, devices and wire from outlets and lights, pipe and fittings from duct runs, chain and sprockets from conveyors, and the price on each piece of equipment. Items marked Existing, Relocate or Remove are left out; the plan shows them grey, orange dashed and red dashed. Quantities use common rules of thumb (studs 16" on center plus 4 per door, drywall plus 10% waste), so check them against your own plans before you order. Labor, permits and the exterior shell are not included.</p>
     <div class="btns" style="margin-bottom:10px"><button id="stExist">Mark everything as existing</button><button id="stNew">Mark everything as new</button><button id="budgetCSV">Export shopping list (CSV)</button></div>
     <div class="row" style="max-width:520px"><label>Allowance for waste and small parts (%)<input type="number" step="1" min="0" id="allowPct"></label><label>Sales tax (%)<input type="number" step="0.1" min="0" id="taxPct"></label></div>
-    <p class="help">Unit prices you enter are kept in this browser for every layout, and saved inside this layout file.</p>
+    <label class="chk"><input type="checkbox" id="useRef"> Fill blank prices from the reference list (checked online Dec 9, 2026, mostly Home Depot)</label>
+    <p class="help">Unit prices you enter are kept in this browser for every layout, and saved inside this layout file. They always replace a reference price.</p>
     <div id="budget"></div>
   </section>
 
@@ -1623,14 +1626,15 @@ $('budget').addEventListener('change', ev => { const t = ev.target; if (!t.class
   try { localStorage.setItem(PRICE_KEY, JSON.stringify(PRICES)); } catch(e){}
   t.blur(); commit(); });
 $('budget').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.classList.contains('pr')) ev.target.blur(); });
+$('useRef').onchange = () => { S.useRef = $('useRef').checked; commit(); };
 $('allowPct').onchange = () => { const v = parseFloat($('allowPct').value); if (!(v >= 0)) return; S.allow = v; $('allowPct').blur(); commit(); };
 $('taxPct').onchange = () => { const v = parseFloat($('taxPct').value); if (!(v >= 0)) return; S.tax = v; $('taxPct').blur(); commit(); };
 const ALL_ST = () => [...S.equip.filter(e => !e.zone), ...S.walls, ...S.room.openings, ...S.utils, ...S.ducts, ...S.lines];
 $('stExist').onclick = () => { const L = ALL_ST(); for (const o of L) o.st = 'existing'; commit(`Marked ${L.length} items existing. Anything you add from now on is New.`); };
 $('stNew').onclick = () => { const L = ALL_ST(); for (const o of L) o.st = 'new'; commit(`Marked ${L.length} items new.`); };
 const csvQ = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-function budgetCSV(){ const B = budgetSummary(), rows = [['Category','Item','Qty','Unit','Unit price','Total']];
-  for (const c of BUDGET_CATS) for (const r of B.rows.filter(r => r.cat === c)) rows.push([c, r.n, r.q, r.u, r.p == null ? '' : r.p.toFixed(2), r.t == null ? '' : r.t.toFixed(2)]);
+function budgetCSV(){ const B = budgetSummary(), rows = [['Category','Item','Qty','Unit','Unit price','Total','Price source']];
+  for (const c of BUDGET_CATS) for (const r of B.rows.filter(r => r.cat === c)) rows.push([c, r.n, r.q, r.u, r.p == null ? '' : r.p.toFixed(2), r.t == null ? '' : r.t.toFixed(2), r.src === 'ref' ? `Reference ${REF_DATE}: ${REF[r.key].s} ${REF[r.key].u}` : r.src === 'yours' ? 'Your price' : '']);
   rows.push([], ['','Materials','','','', B.mat.toFixed(2)], ['',`Allowance ${+S.allow || 0}%`,'','','', B.allowance.toFixed(2)], ['','Equipment','','','', B.eq.toFixed(2)], ['',`Sales tax ${+S.tax || 0}%`,'','','', B.taxAmt.toFixed(2)], ['','Total','','','', B.total.toFixed(2)]);
   if (B.missing) rows.push(['', `${B.missing} lines have no price`]);
   return rows.map(r => r.map(csvQ).join(',')).join('\r\n') + '\r\n'; }
@@ -1664,7 +1668,46 @@ const stOf = o => (o && STATUS[o.st]) ? o.st : 'new';
 const statusSel = o => `<label>Status<select data-f="st">${Object.entries(STATUS).map(([k,v]) => `<option value="${k}" ${stOf(o)===k?'selected':''}>${v}</option>`).join('')}</select></label>`;
 const PRICE_KEY = 'shop-builder-prices';
 let PRICES = {}; try { PRICES = JSON.parse(localStorage.getItem(PRICE_KEY) || '{}') || {}; } catch(e){ PRICES = {}; }
-const priceOf = k => { const v = (S.prices && S.prices[k] != null) ? S.prices[k] : PRICES[k]; return (v === '' || v == null || !(+v >= 0)) ? null : +v; };
+/* Reference prices, checked online Dec 9, 2026. Mostly homedepot.com list prices, which can differ from the Auburn store.
+   A price you type always wins over these. Lines with no reference stay blank for you to fill in. */
+const REF_DATE = 'Dec 9, 2026';
+const REF = {
+  'stud|2x4|92-5/8" precut':   {p:3.25,  s:'Home Depot, 2x4 x 92-5/8" stud', u:'https://www.homedepot.com/b/Lumber-Composites-Dimensional-Lumber/2x4/N-5yc1vZc3tcZ1z0ywxv'},
+  'stud|2x4|104-5/8" precut':  {p:4.98,  s:'Home Depot, 2x4 x 104-5/8" stud', u:'https://www.homedepot.com/b/Lumber-Composites-Dimensional-Lumber/2x4/N-5yc1vZc3tcZ1z0ywxv'},
+  'stud|2x6|104-5/8" precut':  {p:8.98,  s:'Home Depot, 2x6 x 104-5/8" stud', u:'https://homedepot.com/b/Lumber-Composites-Dimensional-Lumber/Untreated-Dimensional-Lumber-Stud/paintable-lumber/roof-trusses/timber-framing/N-5yc1vZc3tcZ1z10nxiZ1z1kn1iZ1z1o0q5Z1z1qb70'},
+  'plate|2x4|16':              {p:10.73, s:"Home Depot, 2x4 x 16'", u:'https://homedepot.com/b/Lumber-Composites/2x4/2x8/N-5yc1vZbqpgZ1z0ywxvZ1z0ywxx'},
+  'drywall|1/2|4x8':           {p:15.58, s:'Home Depot, USG 1/2" UltraLight 4x8', u:'https://Homedepot.com/b/Building-Materials-Drywall-Drywall-Sheets/4x8/N-5yc1vZbb52Z1z18jbl'},
+  'screws|dw|5lb':             {p:15.98, s:'Home Depot, Grip-Rite #8 x 1-5/8" coarse, 5 lb', u:'https://www.homedepot.com/p/Grip-Rite-8-x-1-5-8-in-2-Phillips-Bugle-Head-Coarse-Thread-Drywall-Screws-5-lb-Box-158CDWS85/305018856'},
+  'insul|2x4':                 {p:0.57,  s:'Home Depot, Knauf R-13 kraft roll, per sq ft', u:'https://www.homedepot.com/b/Knauf-Insulation/N-5yc1vZm2w'},
+  'insul|2x6':                 {p:1.24,  s:'Home Depot, R-19 faced batt, per sq ft', u:'https://www.homedepot.com/p/100320353'},
+  'door|36':                   {p:248.00,s:'Home Depot, Masonite 36"x80" prehung 6-panel', u:'https://www.homedepot.com/p/100061540'},
+  'lockset':                   {p:22.01, s:'Home Depot, Kwikset privacy knob', u:'https://homedepot.com/b/Hardware-Door-Hardware-Door-Knobs/Kwikset/AAA/N-5yc1vZc27lZurZ12kzZ12l1Z1z1bibp'},
+  'ohd|96x84':                 {p:1415.81,s:"Home Depot, Clopay 8'x7' insulated steel (door only)", u:'https://www.homedepot.com/p/204598292'},
+  'box|1g':                    {p:3.98,  s:'Home Depot, 1-gang PVC box', u:'https://www.homedepot.com/p/202077323'},
+  'rcpt|20':                   {p:2.25,  s:'Home Depot, Leviton 20A duplex', u:'https://homedepot.com/p/Leviton-20-Amp-125-V-Duplex-Smooth-Face-Outlet-Receptacle-White-1-Pack-CR020-W-CR020-W/301361601'},
+  'nm|12/2':                   {p:0.75,  s:"Home Depot, Southwire 12/2 NM-B, 250' roll", u:'https://www.homedepot.com/p/Southwire-250-ft-12-2-Solid-Romex-SIMpull-CU-NM-B-W-G-Wire-28828255/100048873'},
+  'nm|10/2':                   {p:1.09,  s:"Home Depot, Southwire 10/2 NM-B, 250' roll", u:'https://www.homedepot.com:443/b/Electrical-Wire/250-ft/N-5yc1vZbm7vZbwo5lZ1z1ugzt'},
+  'nm|14/2':                   {p:0.44,  s:"Home Depot, Southwire 14/2 NM-B, 250' roll", u:'https://www.homedepot.com:443/b/Electrical-Wire/250-ft/N-5yc1vZbm7vZbwo5lZ1z1ugzt'},
+  'brk|1p20':                  {p:6.98,  s:'Home Depot, Square D Homeline 20A 1-pole', u:'https://www.homedepot.com/b/Caodoc/Contour/ECOSOLUTION/Edie@Home/N-5yc1vZal2ZddrZhpnZoleZul2Zv5rZvbaZzijZ107mZ12kx'},
+  'brk|2p30':                  {p:18.24, s:'Home Depot, Square D Homeline 30A 2-pole', u:'https://www.homedepot.com/p/202353325'},
+  'rcpt|240':                  {p:16.63, s:'Home Depot, NEMA 6-30R surface outlet', u:'https://homedepot.com/p/ELEGRP-30-Amp-250-Volt-NEMA-6-30R-Surface-Mount-Power-Outlet-Single-Straight-Blade-Range-and-Dryer-Outlet-Grounding-Black-2201/317611265'},
+  'fixture':                   {p:21.99, s:"Home Depot, 4' LED shop light, 4500 lm", u:'https://www.homedepot.com/p/318777192'},
+  'switch':                    {p:2.61,  s:'Home Depot, Leviton 15A single-pole toggle', u:'https://www.homedepot.com/p/301447127'},
+  'ext':                       {p:92.00, s:'Home Depot, Amerex 10 lb ABC', u:'https://www.homedepot.com:443/p/AMEREX-4-A-80-B-C-10-lbs-ABC-Dry-Chemical-Fire-Extinguisher-B456/316898848'},
+  'exit':                      {p:59.99, s:'Home Depot, LED exit/emergency sign', u:'https://www.homedepot.com/p/-/325489185'},
+  'pipe|smooth|4':             {p:8.09,  s:"HVACDirect, 4\" x 5' 26 ga snap-lock, per ft", u:'https://hvacdirect.com/4-inch-diameter-snap-lock-pipe-5-feet-snaplock-26ga-04.html'},
+  'pipe|smooth|5':             {p:9.24,  s:"Oneida, 5\" x 4' heavy-duty snap-lock, per ft", u:'https://www.oneida-air.com/5-inch-4-foot-dust-collection-snap-lock-pipe'},
+  'e90|4':                     {p:9.95,  s:'Woodstock W1017 4" 90° elbow', u:'https://www.grizzly.com/products/W1017'},
+  'e90|6':                     {p:31.99, s:'Lindemann 6" 90° snap-lock elbow', u:'https://www.walmart.com/ip/134775392'},
+  'wye|6x4':                   {p:41.49, s:'Zoro, PVC 6x6x4 wye', u:'https://www.zoro.com/zoro-select-pvc-wye-hub-6-in-x-6-in-x-4-in-pipe-size-06137/i/G1060132/'},
+  'gate|4':                    {p:6.95,  s:'Oneida 4" plastic blast gate', u:'https://staging2.oneida-air.com/4-plastic-blast-gate'},
+  'gate|5':                    {p:8.95,  s:'Oneida 5" plastic blast gate', u:'https://staging2.oneida-air.com/4-plastic-blast-gate'},
+  'chain|40':                  {p:3.43,  s:"Zoro, Dayton #40 riveted, 10' ($34.29), per ft", u:'https://www.zoro.com/dayton-roller-chain-riveted-40-ansi-10-ft-2ydw5/i/G3245173/'},
+  'spr|40|18':                 {p:31.65, s:'Motion, Tsubaki 40B18 sprocket', u:'https://www.motion.com/products/sku/00163786'}
+};
+const ownPrice = k => { const v = (S.prices && S.prices[k] != null) ? S.prices[k] : PRICES[k]; return (v === '' || v == null || !(+v >= 0)) ? null : +v; };
+const priceOf = k => { const v = ownPrice(k); if (v != null) return v; return (S.useRef !== false && REF[k]) ? REF[k].p : null; };
+const priceSrc = k => ownPrice(k) != null ? 'yours' : (S.useRef !== false && REF[k]) ? 'ref' : '';
 const ftc = v => Math.ceil(v - 1e-9);
 function studStock(h){ const s = h - 4.5; if (s <= 92.625) return '92-5/8" precut'; if (s <= 104.625) return '104-5/8" precut'; if (s <= 116.625) return '116-5/8" precut'; const f = Math.ceil(s/12/2)*2; return (f > 16 ? 16 : f) + "'"; }
 const DUCTMAT = {pvc:'PVC dust pipe', smooth:'Snap-lock duct', spiral:'Spiral duct', flex:'Flex hose'};
@@ -1684,7 +1727,7 @@ function takeoff(){
     const openA = ops.reduce((s,o) => s + (o.b - o.a)*Math.min(H, (o.sill||0) + (o.h||80)), 0), area = sides * Math.max(0, len*H - openA)/144;
     if (area > 0){ const sheets = ftc(area*1.10/32);
       add('Walls', 'drywall|1/2|4x8', '1/2" drywall, 4×8', 'sheet', sheets);
-      add('Walls', 'screws|dw|5lb', 'Drywall screws, 1-1/4", 5 lb box', 'box', ftc(sheets/30));
+      add('Walls', 'screws|dw|5lb', 'Drywall screws, 1-5/8" coarse, 5 lb box', 'box', ftc(sheets/30));
       add('Walls', 'mud|4.5gal', 'Joint compound, 4.5 gal', 'box', ftc(sheets/12));
       add('Walls', 'tape|500', 'Joint tape, 500\' roll', 'roll', ftc(area*0.37/500)); }
     add('Walls', 'nails|16d|5lb', '16d framing nails, 5 lb box', 'box', ftc(studs/50));
@@ -1708,7 +1751,7 @@ function takeoff(){
     else if (u.kind === 'eye') add('Safety', 'eye', 'Eyewash station', 'each', 1);
     else if (u.kind === 'exit') add('Safety', 'exit', 'Exit sign', 'each', 1); }
   if (outlets) add('Electrical', 'brk|1p20', 'Breaker, 20A single-pole (one per 4 outlets)', 'each', ftc(outlets/4));
-  const lights = S.utils.filter(u => u.kind === 'light' && stOf(u) === 'new').length; if (lights) add('Lighting', 'switch', 'Switch and box (one per 6 fixtures)', 'each', ftc(lights/6));
+  const lights = S.utils.filter(u => u.kind === 'light' && stOf(u) === 'new').length; if (lights) add('Lighting', 'switch', 'Single-pole switch (one per 6 fixtures)', 'each', ftc(lights/6));
   // dust collection
   let N = null; try { N = dNet(); } catch(e){}
   for (const du of S.ducts){ if (stOf(du) !== 'new') continue; const D = du.dia, mt = DUCTMAT[du.mat] || DUCTMAT.smooth, st = ductStats(du), g = dGeom(du);
@@ -1728,23 +1771,23 @@ function takeoff(){
       add('Conveyors', `pin|${l.chain}`, `${nm} extended-pin link`, 'each', c.n); add('Conveyors', `spr|${l.chain}|${+l.teeth||18}`, `${+l.teeth||18}T ${nm} plate sprocket`, 'each', c.sprockets);
       add('Conveyors', 'bearing', 'Flange bearing', 'each', 2*c.sprockets); add('Conveyors', `pend|${pn(l,1)}`, `Pendant with ${pn(l,1)} holder`, 'each', c.n); }
     else { add('Conveyors', 'track', 'Conveyor track', 'ft', ftc(lineLen(l)/12)); add('Conveyors', 'trolley', 'Trolley with hook', 'each', capacity(l)); add('Conveyors', 'trackhanger', 'Track hanger', 'each', Math.max(2, ftc(lineLen(l)/48))); } }
-  const rows = [...L.values()].map(x => { const p = priceOf(x.key); return {...x, p, t: p == null ? null : p*x.q}; });
+  const rows = [...L.values()].map(x => { const p = priceOf(x.key); return {...x, p, src: priceSrc(x.key), t: p == null ? null : p*x.q}; });
   // equipment: one row per item, priced on the item
-  for (const e of S.equip){ if (stOf(e) !== 'new' || e.zone) continue; const p = +e.price > 0 ? +e.price : null; rows.push({cat:'Equipment', key:'eq|'+e.id, n:e.n, u:'each', q:1, p, t:p, eq:e.id}); }
+  for (const e of S.equip){ if (stOf(e) !== 'new' || e.zone) continue; const p = +e.price > 0 ? +e.price : null; rows.push({cat:'Equipment', key:'eq|'+e.id, n:e.n, u:'each', q:1, p, t:p, eq:e.id, src: p != null ? 'yours' : ''}); }
   return rows;
 }
 const BUDGET_CATS = ['Equipment','Walls','Doors','Electrical','Lighting','Compressed air','Plumbing','Dust collection','Conveyors','Safety'];
 function budgetSummary(){ const rows = takeoff(), allow = +S.allow || 0, tax = +S.tax || 0;
   const mat = rows.filter(r => r.cat !== 'Equipment').reduce((s,r) => s + (r.t || 0), 0), eq = rows.filter(r => r.cat === 'Equipment').reduce((s,r) => s + (r.t || 0), 0);
   const allowance = mat*allow/100, sub = mat + allowance + eq, taxAmt = sub*tax/100;
-  return {rows, mat, eq, allowance, sub, taxAmt, total: sub + taxAmt, missing: rows.filter(r => r.p == null).length}; }
+  return {rows, mat, eq, allowance, sub, taxAmt, total: sub + taxAmt, missing: rows.filter(r => r.p == null).length, refN: rows.filter(r => r.src === 'ref').length}; }
 const money2 = v => '$' + (Math.round(v*100)/100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 function budgetHTML(){
   const B = budgetSummary(); if (!B.rows.length) return '<p>Nothing marked New yet. Everything you add is New unless you change its status; use "Mark everything as existing" once you have drawn what is already there.</p>';
   let h = '<div class="scroll"><table id="budgetT"><thead><tr><th>Item</th><th class="n">Qty</th><th>Unit</th><th class="n">Unit price</th><th class="n">Total</th></tr></thead><tbody>';
   for (const c of BUDGET_CATS){ const rs = B.rows.filter(r => r.cat === c); if (!rs.length) continue; const sub = rs.reduce((s,r) => s + (r.t || 0), 0);
     h += `<tr><td colspan="5" style="padding-top:14px"><b>${esc(c)}</b></td></tr>`;
-    h += rs.map(r => `<tr><td>${esc(r.n)}</td><td class="n">${r.q}</td><td>${esc(r.u)}</td><td class="n">${r.eq ? (r.p != null ? money2(r.p) : '<span class="warn">set on the item</span>') : `<input type="number" min="0" step="0.01" class="pr" data-key="${esc(r.key)}" value="${r.p != null ? r.p : ''}" placeholder="price" style="width:100px;text-align:right">`}</td><td class="n">${r.t != null ? money2(r.t) : ''}</td></tr>`).join('');
+    h += rs.map(r => `<tr><td>${esc(r.n)}</td><td class="n">${r.q}</td><td>${esc(r.u)}</td><td class="n">${r.eq ? (r.p != null ? money2(r.p) : '<span class="warn">set on the item</span>') : `<input type="number" min="0" step="0.01" class="pr${r.src === 'ref' ? ' ref' : ''}" data-key="${esc(r.key)}" value="${r.src === 'yours' ? r.p : ''}" placeholder="${r.src === 'ref' ? r.p.toFixed(2) : 'price'}" title="${r.src === 'ref' ? esc('Reference: ' + REF[r.key].s + ', ' + REF_DATE + '. Type a price to use your own.') : ''}" style="width:100px;text-align:right">${r.src === 'ref' ? ` <a href="${esc(REF[r.key].u)}" target="_blank" rel="noopener" class="refa" title="${esc(REF[r.key].s)}">ref</a>` : ''}`}</td><td class="n">${r.t != null ? money2(r.t) : ''}</td></tr>`).join('');
     h += `<tr><td colspan="4" style="color:var(--mute)">${esc(c)} subtotal</td><td class="n">${money2(sub)}</td></tr>`; }
   h += `</tbody></table></div>
     <table style="max-width:520px;margin-top:12px"><tbody>
@@ -1753,6 +1796,7 @@ function budgetHTML(){
       <tr><td>Equipment</td><td class="n">${money2(B.eq)}</td></tr>
       <tr><td>Sales tax, ${+S.tax || 0}%</td><td class="n">${money2(B.taxAmt)}</td></tr>
       <tr><td><b>Total</b></td><td class="n"><b>${money2(B.total)}</b></td></tr></tbody></table>
+    ${B.refN ? `<p class="help">${B.refN} line${B.refN > 1 ? 's use' : ' uses'} a reference price (grey, with a ref link to where it came from), checked online ${REF_DATE}, mostly Home Depot list prices. Type your own price to replace one.</p>` : ''}
     ${B.missing ? `<p class="warn">${B.missing} line${B.missing > 1 ? 's have' : ' has'} no price yet, so the total is short by those.</p>` : ''}`;
   return h; }
 function stats(){
@@ -1771,6 +1815,7 @@ function stats(){
   const chains = S.lines.filter(isChain);
   $('convParts').innerHTML = chains.length ? chains.map(l => `<h3 style="font-size:16px;margin:14px 0 6px">${esc(l.name)}</h3><div class="scroll"><table><thead><tr><th>Part</th><th class="n">Qty</th><th>Note</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(String(r[1]))}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>`).join('') : '<p>No roller-chain loops yet. Select a conveyor line and set its type to "Roller-chain loop with sprockets".</p>';
   if (!$('budget').contains(document.activeElement)) $('budget').innerHTML = budgetHTML();
+  $('useRef').checked = S.useRef !== false;
   if (document.activeElement !== $('allowPct')) $('allowPct').value = +S.allow || 0; if (document.activeElement !== $('taxPct')) $('taxPct').value = +S.tax || 0;
   const sr = schedRows(), tot = S.equip.reduce((s, e) => s + (+e.price || 0), 0), unpriced = S.equip.filter(e => !(+e.price > 0) && !e.zone).length;
   $('sched').tBodies[0].innerHTML = sr.map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(r[1])}</td><td class="n">${esc(r[2])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td><td class="n">${esc(r[5])}</td></tr>`).join('')
@@ -1969,13 +2014,13 @@ async function makePDF(){
     hdr();
     for (const c of BUDGET_CATS){ const rs = B.rows.filter(r => r.cat === c); if (!rs.length) continue;
       row([c, '', '', '', ''], true);
-      for (const r of rs) row([doc.splitTextToSize(r.n, wB[0]-8)[0], r.q, r.u, r.p == null ? '–' : money2(r.p), r.t == null ? '–' : money2(r.t)]);
+      for (const r of rs) row([doc.splitTextToSize(r.n, wB[0]-8)[0], r.q, r.u, r.p == null ? '–' : money2(r.p) + (r.src === 'ref' ? '*' : ''), r.t == null ? '–' : money2(r.t)]);
       row([`${c} subtotal`, '', '', '', money2(rs.reduce((s2,r) => s2 + (r.t || 0), 0))], true); }
     y += 6;
     row(['Materials', '', '', '', money2(B.mat)]); row([`Allowance for waste and small parts, ${+S.allow || 0}%`, '', '', '', money2(B.allowance)]); row(['Equipment', '', '', '', money2(B.eq)]); row([`Sales tax, ${+S.tax || 0}%`, '', '', '', money2(B.taxAmt)]); row(['Total', '', '', '', money2(B.total)], true);
     if (y > PH - M - 30){ doc.addPage(); y = M+20; }
     doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(92);
-    const note = (B.missing ? `${B.missing} line${B.missing > 1 ? 's have' : ' has'} no price, so the total is short by those. ` : '') + 'Quantities come from the drawing by common rules of thumb (studs 16" on center plus 4 per door, drywall plus 10% waste). Labor, permits and the exterior shell are not included.';
+    const note = (B.refN ? `* Reference price checked online ${REF_DATE}, mostly Home Depot list prices; local prices vary. ` : '') + (B.missing ? `${B.missing} line${B.missing > 1 ? 's have' : ' has'} no price, so the total is short by those. ` : '') + 'Quantities come from the drawing by common rules of thumb (studs 16" on center plus 4 per door, drywall plus 10% waste). Labor, permits and the exterior shell are not included.';
     doc.text(doc.splitTextToSize(note, 720), M, y + 6); } }
   return doc.output('blob');
 }
