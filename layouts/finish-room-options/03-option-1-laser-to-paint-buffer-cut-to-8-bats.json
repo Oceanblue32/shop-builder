@@ -1,0 +1,366 @@
+{
+ "app": "shop-layout-editor",
+ "version": 1,
+ "title": "Option 1, laser-to-paint buffer cut to 8 bats",
+ "notes": [
+  "Works, but saves no walking: the laser has no wall space nearer the finisher."
+ ],
+ "layout": {
+  "room": {
+   "W": 240,
+   "D": 183.6,
+   "H": 96,
+   "T": 5,
+   "doorH": 80,
+   "openings": [
+    {
+     "wall": "top",
+     "a": 113,
+     "b": 195,
+     "sill": 6.5,
+     "label": "82\" double doors to office"
+    },
+    {
+     "wall": "bottom",
+     "a": 96,
+     "b": 134,
+     "sill": 0,
+     "label": "38\" opening to shop"
+    },
+    {
+     "wall": "left",
+     "a": 57.6,
+     "b": 131.6,
+     "sill": 0,
+     "label": "74\" opening to shop / shipping"
+    }
+   ],
+   "ramp": {
+    "x0": 113,
+    "x1": 195,
+    "depth": 50,
+    "rise": 6.5
+   },
+   "wallNames": {
+    "top": "OFFICE",
+    "bottom": "SHOP",
+    "left": "SHOP / SHIPPING",
+    "right": "EXTERIOR"
+   }
+  },
+  "process": {
+   "flashMin": 20,
+   "flashMax": 30,
+   "coats": 2
+  },
+  "equip": [
+   {
+    "id": "e1",
+    "n": "Engraving paint station",
+    "x": 4,
+    "y": 0,
+    "w": 44,
+    "d": 24,
+    "h": 36,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e2",
+    "n": "Laser engraver",
+    "x": 56,
+    "y": 0,
+    "w": 48,
+    "d": 30,
+    "h": 40,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e3",
+    "n": "Mixing table",
+    "x": 197,
+    "y": 0,
+    "w": 42,
+    "d": 24,
+    "h": 36,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e4",
+    "n": "Flammable cabinet",
+    "x": 222,
+    "y": 26,
+    "w": 18,
+    "d": 42,
+    "h": 43,
+    "hood": false,
+    "face": "left"
+   },
+   {
+    "id": "e6",
+    "n": "Clear coat finisher",
+    "x": 24,
+    "y": 130.6,
+    "w": 31,
+    "d": 53,
+    "h": 83,
+    "hood": false,
+    "face": "right"
+   },
+   {
+    "id": "e8",
+    "n": "Exhaust plenum",
+    "x": 0,
+    "y": 130.6,
+    "w": 24,
+    "d": 53,
+    "h": 83,
+    "hood": false,
+    "face": "none",
+    "plenum": true
+   },
+   {
+    "id": "e7",
+    "n": "Stain booth",
+    "x": 209,
+    "y": 149.6,
+    "w": 31,
+    "d": 34,
+    "h": 88,
+    "hood": false,
+    "face": "top"
+   },
+   {
+    "id": "e5",
+    "n": "Flammable cabinet",
+    "x": 180,
+    "y": 77,
+    "w": 42,
+    "d": 18,
+    "h": 43,
+    "hood": false,
+    "face": "bottom"
+   }
+  ],
+  "lines": [
+   {
+    "id": "S",
+    "name": "Stain line",
+    "color": "#c8371e",
+    "aci": 1,
+    "pitch": 12,
+    "closed": false,
+    "loaded": true,
+    "role": "stain",
+    "pts": [
+     [
+      176,
+      140
+     ],
+     [
+      236,
+      140
+     ],
+     [
+      236,
+      76
+     ],
+     [
+      150,
+      76
+     ],
+     [
+      150,
+      86
+     ],
+     [
+      226,
+      86
+     ],
+     [
+      226,
+      96
+     ],
+     [
+      166,
+      96
+     ],
+     [
+      166,
+      110
+     ]
+    ]
+   },
+   {
+    "id": "SR",
+    "name": "Stain line: empty hooks back to the booth",
+    "color": "#e89a8c",
+    "aci": 1,
+    "pitch": 12,
+    "closed": false,
+    "loaded": false,
+    "role": "",
+    "pts": [
+     [
+      166,
+      110
+     ],
+     [
+      176,
+      140
+     ]
+    ]
+   },
+   {
+    "id": "B1",
+    "name": "Main loop: stain to finisher",
+    "color": "#d98a1c",
+    "aci": 30,
+    "pitch": 8,
+    "closed": false,
+    "loaded": true,
+    "role": "",
+    "pts": [
+     [
+      140,
+      113
+     ],
+     [
+      140,
+      150
+     ],
+     [
+      130,
+      150
+     ],
+     [
+      130,
+      113
+     ],
+     [
+      120,
+      113
+     ],
+     [
+      120,
+      150
+     ],
+     [
+      110,
+      150
+     ],
+     [
+      110,
+      113
+     ],
+     [
+      100,
+      113
+     ],
+     [
+      100,
+      150
+     ],
+     [
+      90,
+      150
+     ]
+    ]
+   },
+   {
+    "id": "B2",
+    "name": "Main loop: finisher to laser",
+    "color": "#2f6db3",
+    "aci": 5,
+    "pitch": 8,
+    "closed": false,
+    "loaded": true,
+    "role": "cure",
+    "pts": [
+     [
+      90,
+      150
+     ],
+     [
+      90,
+      103
+     ],
+     [
+      140,
+      103
+     ],
+     [
+      140,
+      63
+     ],
+     [
+      84,
+      63
+     ]
+    ]
+   },
+   {
+    "id": "B3",
+    "name": "Main loop: laser to paint",
+    "color": "#3f8f4f",
+    "aci": 3,
+    "pitch": 8,
+    "closed": false,
+    "loaded": true,
+    "role": "",
+    "pts": [
+     [
+      84,
+      63
+     ],
+     [
+      84,
+      80
+     ],
+     [
+      52,
+      80
+     ],
+     [
+      52,
+      63
+     ]
+    ]
+   },
+   {
+    "id": "R",
+    "name": "Main loop: empty hooks back",
+    "color": "#8a8580",
+    "aci": 8,
+    "pitch": 8,
+    "closed": false,
+    "loaded": false,
+    "role": "",
+    "pts": [
+     [
+      52,
+      63
+     ],
+     [
+      52,
+      50
+     ],
+     [
+      145,
+      50
+     ],
+     [
+      145,
+      108
+     ],
+     [
+      140,
+      113
+     ]
+    ]
+   }
+  ]
+ }
+}

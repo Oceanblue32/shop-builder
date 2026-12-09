@@ -101,6 +101,18 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
   <h1>Shop builder</h1>
   <p class="sub">Lay out a whole shop: the building, inside walls and doors, named rooms, machines and fixtures, conveyors, ducts and utilities. Drag things on the plan or in 3D, or click anything and type exact numbers on the right. Clearance, aisle, conveyor and dust-collection checks update as you go. All dimensions in inches: x from the left wall of the plan, y from the top wall.</p>
 
+  <div class="card" id="intro" style="padding:14px 18px;margin:0 0 16px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">Getting started</h2><button id="introHide">Hide this</button></div>
+    <ol style="margin:8px 0 4px;padding-left:20px;line-height:1.55">
+      <li><b>Start a layout.</b> Press <b>New layout</b> and enter your building's inside width, depth and wall height, or explore the sample shop that opens first.</li>
+      <li><b>Doors and walls.</b> Press <b>Building</b> to add outside doors and set the roof. Use the <b>Wall</b> tool (W) for inside walls, then click a wall to add a door to it.</li>
+      <li><b>Rooms.</b> Use the <b>Room</b> tool (O) to mark offices, bathrooms, shipping and work areas. Each shows its square footage.</li>
+      <li><b>Equipment.</b> Pick from <b>Add equipment</b>, then type your machine's real size on the right. Drag it into place on the plan or in 3D.</li>
+      <li><b>Systems.</b> Draw dust collection with the <b>Duct</b> tool (K), place outlets and air drops with <b>Utility</b> (U), and add overhead conveyors if you use them.</li>
+      <li><b>Check and share.</b> Read the clearance checks under the plan, then <b>Save</b> your layout file, or download a PDF or DXF to send.</li>
+    </ol>
+  </div>
+
   <div class="banner" id="newBox" style="align-items:flex-end"><b style="align-self:center">New layout</b>
     <label style="width:110px">Width (x), in<input type="number" id="nW" value="240" min="24" step="1"></label>
     <label style="width:110px">Depth (y), in<input type="number" id="nD" value="180" min="24" step="1"></label>
@@ -118,14 +130,15 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
     <label style="width:auto">Add equipment <select id="addEq" style="width:auto;display:inline-block"></select></label>
     <button id="addLn">Add conveyor line</button>
     <button id="roomBtn">Building</button>
+    <button id="introShow" title="Show the getting-started steps">Help</button>
     <span class="sp"></span>
     <button id="newBtn">New layout</button>
     <button id="openBtn">Open file</button><input type="file" id="openFile" accept=".json,application/json" hidden>
-    <button id="fileSave">Save to file</button>
-    <button id="dxfCopy">Copy DXF</button>
-    <button id="dxfSave">Download DXF</button>
-    <button id="pdfSave">Download PDF</button>
     <button id="save" class="pri">Save layout</button>
+    <button id="fileSave">Save to file</button>
+    <button id="pdfSave">Download PDF</button>
+    <button id="dxfSave">Download DXF</button>
+    <button id="dxfCopy">Copy DXF</button>
   </div>
   <div class="row" style="max-width:520px;grid-template-columns:minmax(0,1fr)"><label>Layout name (printed on the PDF)<input type="text" id="lname" placeholder="Finish room layout"></label></div>
   <div class="status" id="status" role="status"></div>
@@ -149,8 +162,8 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
         <label class="chk" style="font-size:13px"><input type="checkbox" id="snapEdge" checked> to edges</label>
         <span class="sep"></span>
         <details class="show"><summary>Show ▾</summary><div id="layersBox">
-          <label class="chk"><input type="checkbox" id="dots" checked> Bat positions</label>
-          <label class="chk"><input type="checkbox" id="counts"> Bat counts on every line</label>
+          <label class="chk"><input type="checkbox" id="dots" checked> Part positions on conveyors</label>
+          <label class="chk"><input type="checkbox" id="counts"> Part counts on every conveyor</label>
           <label class="chk"><input type="checkbox" id="aisleView"> 28" walkable floor</label>
           <label class="chk"><input type="checkbox" data-layer="areas" checked> Room names and areas</label>
           <label class="chk"><input type="checkbox" data-layer="grid"> Grid at snap spacing</label>
@@ -172,25 +185,20 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
 
   <section>
     <h2>Layouts to start from</h2>
-    <p>Loading a layout replaces what is on the plan. Undo brings your layout back, and nothing is kept until you press Save layout.</p>
+    <p>Loading one replaces what is on the plan. Undo brings yours back. Save your own layout to a file first if you want to keep it.</p>
     <div id="alts"></div>
   </section>
 
   <section>
     <h2>Conveyor lines</h2>
-    <div class="scroll"><table id="lines"><thead><tr><th>Line</th><th class="n">Rail length</th><th class="n">Bat spacing</th><th class="n">Bats it holds</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll"><table id="lines"><thead><tr><th>Line</th><th class="n">Rail length</th><th class="n">Spacing</th><th class="n">Holds</th></tr></thead><tbody></tbody></table></div>
     <p id="total"></p>
   </section>
 
   <section>
-    <h2>Drying time and output</h2>
-    <p>A full lap of the stain loop has to be at least the stain's flash-off time before the next coat. The main loop runs at the pace finished bats leave the stain loop, so the finisher and laser each have to keep up with one bat at that interval.</p>
-    <div class="row" style="max-width:560px;grid-template-columns:repeat(3,minmax(0,1fr))">
-      <label>Flash-off, shortest (min)<input type="number" step="1" min="1" id="pFmin"></label>
-      <label>Flash-off, longest (min)<input type="number" step="1" min="1" id="pFmax"></label>
-      <label>Stain coats per bat<input type="number" step="1" min="1" id="pCoats"></label>
-    </div>
-    <div class="scroll"><table id="pace"><thead><tr><th>Flash-off time</th><th class="n">Fastest stain booth pace</th><th class="n">Coats per hour</th><th class="n">Finished bats per hour</th><th class="n">Finisher and laser pace</th><th class="n">Time from finisher to laser</th></tr></thead><tbody></tbody></table></div>
+    <h2>Line timing</h2>
+    <p>For each conveyor, enter how long it waits at each step (the time between moves, or one position at the line's speed) and, if parts need it, how long they must stay on the line, such as a drying, curing or cooling time. The table gives the time on the line and the output it allows. Set both on the conveyor's panel.</p>
+    <div class="scroll"><table id="pace"><thead><tr><th>Line</th><th class="n">Positions</th><th class="n">Step</th><th class="n">Time on the line</th><th class="n">Parts per hour</th><th class="n">Needs</th><th class="n">Slowest step that still gives that</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section>
@@ -227,7 +235,7 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
     <div class="card" id="view3d">
       <h2>3D view <span class="btns" style="margin:0"><label class="eye">Walls <select id="wallMode" style="width:auto;min-height:32px"><option value="cut">Cut away at 4'</option><option value="full">Full height</option><option value="roof">Outside with roof</option></select></label><button id="vWalk" title="Stand at eye height inside a door on the bottom wall">Walk in</button><button id="vTop">Top</button><button id="vShop">From shop door</button><button id="vOffice">From office</button><label class="eye">Eye height <input type="range" id="eyeH" min="12" max="150" step="1" value="64" aria-label="Eye height in inches"><span id="eyeV">64"</span></label><button id="max3d">Full screen</button></span></h2>
       <div class="fig" id="three" style="min-height:480px"></div>
-      <div class="note">Drag to look around, right-drag to pan, scroll to move closer. Click anything to select it and edit it; drag equipment or a utility to move it across the floor. In full screen the edit panel sits beside the model. Eye height raises or lowers the view without tilting it; Walk in puts you inside the shop-wall door at that height. Rails at 94". Bats hang from 89" down to 55".</div>
+      <div class="note">Drag to look around, right-drag to pan, scroll to move closer. Click anything to select it and edit it; drag equipment or a utility to move it across the floor. In full screen the edit panel sits beside the model. Eye height raises or lowers the view without tilting it; Walk in puts you inside a door on the bottom wall at that height. Each conveyor's rail and parts sit at the heights set on its panel.</div>
     </div>
   </section>
 </div>
@@ -253,6 +261,10 @@ const normS = s => {
   if (R.ramp){ const rp = R.ramp, o = R.openings.find(o => o.wall === 'top' && Math.abs(o.a - rp.x0) < 1 && Math.abs(o.b - rp.x1) < 1);
     if (o){ o.ramp = {depth: rp.depth, rise: rp.rise}; if (o.type === 'open') o.type = 'double'; } delete R.ramp; }
   delete R.doorH;
+  for (const l of s.lines){
+    if (l.part == null){ l.part = 'bat'; l.partLen = 34; l.partW = 2.6; l.railH = 94; l.drop = 5; }   // files saved before parts were configurable
+    if (l.role === 'stain' && !(l.dwellReq > 0) && s.process && s.process.flashMin > 0) l.dwellReq = s.process.flashMin;
+  }
   for (const l of s.lines) if (l.kind === 'chain'){ if (!['40','50','60'].includes(l.chain)) l.chain = '40'; if (!(l.every > 0)) l.every = 24; if (!(l.teeth >= 8)) l.teeth = 18; l.pitch = {'40':.5,'50':.625,'60':.75}[l.chain] * l.every; }
   return s; };
 const SAVED = JSON.stringify(normS(JSON.parse(SAVED_RAW)));
@@ -260,11 +272,11 @@ let S = JSON.parse(SAVED);
 /* Typical sizes to start from. Each one is a placeholder: type in your own machine's numbers. */
 const CATALOG = [
   {g:'Finishing', n:'Spray booth, open face', w:96, d:60, h:84, cat:'booth', face:'bottom', clr:36, hood:false},
-  {g:'Finishing', n:'Stain booth', w:34, d:31, h:88, cat:'booth', face:'bottom', clr:30},
-  {g:'Finishing', n:'Clear coat finisher', w:31, d:53, h:83, cat:'booth', face:'left', clr:30},
+  {g:'Finishing', n:'Spray booth, bench', w:34, d:31, h:88, cat:'booth', face:'bottom', clr:30},
+  {g:'Finishing', n:'Finishing cabinet, enclosed', w:31, d:53, h:83, cat:'booth', face:'left', clr:30},
   {g:'Finishing', n:'Exhaust plenum', w:24, d:53, h:83, cat:'booth', plenum:true},
   {g:'Finishing', n:'IR curing panel bank', w:48, d:24, h:72, cat:'machine', face:'bottom', clr:24},
-  {g:'Finishing', n:'Drying rack, bats', w:48, d:24, h:72, cat:'storage'},
+  {g:'Finishing', n:'Drying rack', w:48, d:24, h:72, cat:'storage'},
   {g:'Finishing', n:'Laser engraver', w:48, d:30, h:40, cat:'machine', face:'bottom', clr:30, hood:true},
   {g:'Finishing', n:'Mixing table', w:42, d:24, h:36, cat:'bench', face:'bottom', clr:30, hood:true},
   {g:'Storage', n:'Flammable cabinet', w:42, d:18, h:43, cat:'safety'},
@@ -273,9 +285,9 @@ const CATALOG = [
   {g:'Storage', n:'Wire shelving', w:48, d:18, h:72, cat:'storage'},
   {g:'Storage', n:'Pallet (floor)', w:48, d:40, h:6, cat:'storage'},
   {g:'Storage', n:'Shipping table', w:72, d:30, h:36, cat:'bench', clr:30},
-  {g:'Bat making', n:'CNC bat lathe', w:96, d:40, h:66, cat:'machine', face:'bottom', clr:36, port:6, cfm:785},
-  {g:'Bat making', n:'Wood lathe', w:84, d:24, h:48, cat:'machine', face:'bottom', clr:36, port:4, cfm:350},
-  {g:'Bat making', n:'Billet cut-off saw', w:60, d:30, h:40, cat:'machine', face:'bottom', clr:36, port:4, cfm:400},
+  {g:'Turning', n:'CNC lathe', w:96, d:40, h:66, cat:'machine', face:'bottom', clr:36, port:6, cfm:785},
+  {g:'Turning', n:'Wood lathe', w:84, d:24, h:48, cat:'machine', face:'bottom', clr:36, port:4, cfm:350},
+  {g:'Turning', n:'Cut-off saw', w:60, d:30, h:40, cat:'machine', face:'bottom', clr:36, port:4, cfm:400},
   {g:'Saws', n:'Cabinet table saw, 52" fence', w:85, d:44, h:34, cat:'machine', face:'bottom', clr:48, port:4, cfm:350},
   {g:'Saws', n:'Table saw with overarm guard', w:85, d:44, h:34, cat:'machine', face:'bottom', clr:48, port:5, cfm:500},
   {g:'Saws', n:'Sliding table saw', w:120, d:110, h:36, cat:'machine', face:'bottom', clr:48, port:5, cfm:600},
@@ -361,7 +373,15 @@ const UTIL = {
   eye:    {n:'Eyewash station', t:'EW', c:'#3f8f4f', z:40},
   exit:   {n:'Exit sign', t:'EX', c:'#3f8f4f', z:88}
 };
-const RAIL_Y = 94, KNOB = 89, BAT = 34, BAT_R = 1.3, MIN_GAP = 10;
+const MIN_GAP = 10, HEADROOM = 80;
+/* each conveyor line carries its own part: name, length, width, and the heights it hangs at */
+const railY = l => +l.railH > 0 ? +l.railH : 90;
+const hangTop = l => railY(l) - (+l.drop >= 0 ? +l.drop : 5);
+const partLen = l => +l.partLen > 0 ? +l.partLen : 24;
+const partR = l => (+l.partW > 0 ? +l.partW : 3)/2;
+const partBot = l => hangTop(l) - partLen(l);
+const lowPoint = l => l.loaded ? partBot(l) : hangTop(l) - 1;
+const pn = (l, n) => { const w = (l.part || 'part').trim() || 'part'; return n === 1 ? w : (/s$/i.test(w) ? w : w + 's'); };
 const DRAFT_KEY = 'finish-room-editor-draft';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -552,8 +572,8 @@ function checks(){
   }
   for (const s of segs) for (const e of S.equip){
     if (e.zone) continue;
-    const reach = s.l.loaded ? KNOB - BAT : KNOB, top = e.plenum ? S.room.H : e.hood ? Math.max(e.h, 81) : e.h;
-    if (top > reach - 2 && segRect(s.a, s.b, e, s.l.loaded ? BAT_R+1 : 1)){ out.push(`${s.l.name} runs over the ${e.n}, which stands ${top}" tall${e.plenum?' with its exhaust duct':e.hood?' with its hood':''}. ${s.l.loaded ? 'Hanging bats reach down to '+(KNOB-BAT)+'".' : ''}`); bad.add(s.l.id+':'+s.i); }
+    const reach = lowPoint(s.l), top = e.plenum ? S.room.H : e.hood ? Math.max(e.h, 81) : e.h;
+    if (top > reach - 2 && segRect(s.a, s.b, e, s.l.loaded ? partR(s.l)+1 : 1)){ out.push(`${s.l.name} runs over the ${e.n}, which stands ${top}" tall${e.plenum?' with its exhaust duct':e.hood?' with its hood':''}. ${s.l.loaded ? 'Hanging '+pn(s.l)+' reach down to '+r1(partBot(s.l))+'".' : 'The hooks reach down to '+r1(hangTop(s.l))+'".'}`); bad.add(s.l.id+':'+s.i); }
   }
   for (const s of segs){ const p = [s.a,s.b]; if (p.some(q=>q[0]<2||q[0]>S.room.W-2||q[1]<2||q[1]>S.room.D-2)){ out.push(`${s.l.name} is within 2" of a wall.`); bad.add(s.l.id+':'+s.i); } }
   // electrical items inside a booth's classified area
@@ -567,18 +587,18 @@ function checks(){
   }
   // conveyor rails through inside walls
   for (const w of S.walls){ const f = wFrame(S.room, w.id); if (!f) continue; const top = +w.h > 0 ? +w.h : S.room.H;
-    for (const s of segs){ const lo = s.l.loaded ? KNOB-BAT : KNOB-1; if (top < lo) continue;
-      for (const [s0,s1] of wallPieces(S.room, w.id)){ const A = wallP(S.room,f,s0,-f.t/2), B = wallP(S.room,f,s1,-f.t/2); if (segDist(A,B,s.a,s.b) < f.t/2 + (s.l.loaded ? BAT_R : 1)){ out.push(`${s.l.name} runs through ${wallLabel(w.id)}. Lower the wall below ${lo}" or put an opening in it.`); bad.add(s.l.id+':'+s.i); break; } } } }
+    for (const s of segs){ const lo = lowPoint(s.l); if (top < lo) continue;
+      for (const [s0,s1] of wallPieces(S.room, w.id)){ const A = wallP(S.room,f,s0,-f.t/2), B = wallP(S.room,f,s1,-f.t/2); if (segDist(A,B,s.a,s.b) < f.t/2 + (s.l.loaded ? partR(s.l) : 1)){ out.push(`${s.l.name} runs through ${wallLabel(w.id)}. Lower the wall below ${lo}" or put an opening in it.`); bad.add(s.l.id+':'+s.i); break; } } } }
   // ducts against the ceiling, headroom and conveyor rails
   for (const du of S.ducts){
     const r = du.dia/2, lo = du.z - r, hi = du.z + r, p = du.pts;
     if (hi > S.room.H) out.push(`${du.name} is ${r1(hi - S.room.H)}" into the ceiling (top of a ${du.dia}" duct at ${du.z}" is ${r1(hi)}").`);
     if (lo < 80) out.push(`The bottom of ${du.name} is at ${r1(lo)}", under the 6'8" headroom OSHA expects over a walkway. Fine over equipment, not over an aisle.`);
     for (let i=1;i<p.length;i++) for (const s of segs){
-      const rLo = s.l.loaded ? KNOB-BAT : KNOB-1, rHi = RAIL_Y + 1;
+      const rLo = lowPoint(s.l), rHi = railY(s.l) + 1;
       if (hi < rLo || lo > rHi) continue;
-      const d = segDist(p[i-1], p[i], s.a, s.b), need = r + (s.l.loaded ? BAT_R+2 : 2);
-      if (d < need){ out.push(`${du.name} at ${du.z}" runs through ${s.l.name}${s.l.loaded?' or its hanging bats':''} near (${r1((p[i-1][0]+p[i][0])/2)}, ${r1((p[i-1][1]+p[i][1])/2)}).`); bad.add('d:'+du.id+':'+i); break; }
+      const d = segDist(p[i-1], p[i], s.a, s.b), need = r + (s.l.loaded ? partR(s.l)+2 : 2);
+      if (d < need){ out.push(`${du.name} at ${du.z}" runs through ${s.l.name}${s.l.loaded?' or its hanging '+pn(s.l):''} near (${r1((p[i-1][0]+p[i][0])/2)}, ${r1((p[i-1][1]+p[i][1])/2)}).`); bad.add('d:'+du.id+':'+i); break; }
     }
   }
   return {out, bad};
@@ -591,7 +611,7 @@ function aisle(){ const key = (drag && drag.k !== 'pan' && drag.k !== 'meas') ? 
 function aisleCalc(){
   const W = S.room.W, D = S.room.D, nx = Math.floor(W/GRID)+1, ny = Math.floor(D/GRID)+1, half = AISLE/2;
   const obs = S.equip.filter(e => !e.zone && e.w>0 && e.d>0), segs = [];
-  for (const l of S.lines) if (l.loaded){ const p = pathPts(l); for (let i=1;i<p.length;i++) segs.push([p[i-1],p[i]]); }
+  for (const l of S.lines) if (lowPoint(l) < HEADROOM){ const p = pathPts(l); for (let i=1;i<p.length;i++) segs.push([p[i-1],p[i]]); }
   const wsegs = []; for (const w of S.walls){ const f = wFrame(S.room, w.id); if (!f) continue; for (const [s0,s1] of wallPieces(S.room, w.id)) wsegs.push([wallP(S.room,f,s0,-f.t/2), wallP(S.room,f,s1,-f.t/2), f.t/2]); }
   const free = new Uint8Array(nx*ny);
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++){
@@ -614,7 +634,7 @@ const aisleMsg = A => {
   const groups = {}; for (const r of A.reach) (groups[r.comp] = groups[r.comp] || []).push(r.o.label || `${OPTYPE[r.o.type].toLowerCase()} in ${wallLabel(r.o.wall)}`);
   const none = groups[0] || []; delete groups[0];
   const g = Object.values(groups);
-  if (!none.length && g.length === 1) return {ok:true, text:`Aisles: all ${A.reach.length} doorways connect on a path at least ${AISLE}" wide that never passes under hanging bats.`};
+  if (!none.length && g.length === 1) return {ok:true, text:`Aisles: all ${A.reach.length} doorways connect on a path at least ${AISLE}" wide that never passes under anything hanging lower than 6'8\".`};
   let t = `Aisles: at ${AISLE}" wide the floor splits into ${g.length + (none.length?1:0)} separate areas.`;
   g.forEach((x,i) => t += ` Area ${i+1} reaches the ${x.join(' and the ')}.`);
   if (none.length) t += ` No ${AISLE}" path reaches the ${none.join(' or the ')}.`;
@@ -738,7 +758,7 @@ function planString(){
       if (L >= 14){ const m=[(a[0]+b[0])/2,(a[1]+b[1])/2], ux=(b[0]-a[0])/L, uy=(b[1]-a[1])/L; s += `<line x1="${m[0]-ux*2}" y1="${m[1]-uy*2}" x2="${m[0]+ux*2}" y2="${m[1]+uy*2}" stroke="${esc(l.color)}" stroke-width="1" marker-end="url(#ar_${esc(l.id)})" pointer-events="none"/>`; }
       s += `<line class="ln" data-ln="${esc(l.id)}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="transparent" stroke-width="5"/>`;
     }
-    if (showDots && l.loaded) for (const [x,y] of batSpots(l)) s += `<circle cx="${x}" cy="${y}" r="${BAT_R}" fill="${panel}" stroke="${esc(l.color)}" stroke-width=".5" pointer-events="none"/>`;
+    if (showDots && l.loaded) for (const [x,y] of batSpots(l)) s += `<circle cx="${x}" cy="${y}" r="${partR(l)}" fill="${panel}" stroke="${esc(l.color)}" stroke-width=".5" pointer-events="none"/>`;
   }
   // ducts
   if (LAY.ducts) for (const du of S.ducts){
@@ -775,15 +795,15 @@ function planString(){
   if (sel && sel.k==='area'){ const a = selObj(), hk = Math.max(0.25, zoomK()); [[a.x,a.y],[a.x+a.w,a.y],[a.x+a.w,a.y+a.d],[a.x,a.y+a.d]].forEach((q,i) => s += `<rect class="hd" data-apt="${i}" x="${q[0]-2.2*hk}" y="${q[1]-2.2*hk}" width="${4.4*hk}" height="${4.4*hk}" fill="${panel}" stroke="${selC}" stroke-width="${.7*hk}"/>`); }
   if (wallDraft){ const hk = Math.max(.3, zoomK()), pts = [...wallDraft.pts, ...(hoverPt ? [hoverPt.p] : [])]; s += `<polyline points="${pts.map(q=>q.join(',')).join(' ')}" fill="none" stroke="${ink}" stroke-opacity=".55" stroke-width="${wallDraft.t}" stroke-linejoin="miter" pointer-events="none"/>`; }
   if (sel && sel.k==='dim'){ const dm = selObj(), hk = Math.max(0.25, zoomK()); [dm.a, dm.b].forEach((q,i) => s += `<circle class="hd" data-dpt="${i}" cx="${q[0]}" cy="${q[1]}" r="${2.4*hk}" fill="${panel}" stroke="${selC}" stroke-width="${.7*hk}"/>`); }
-  // bat count badges
+  // part count badges
   const badge = (l, lines2) => { const hk = Math.max(0.35, zoomK()), m = along(l, lineLen(l)/2), fs = 4.2*hk, pad = 1.6*hk;
     const w = Math.max(...lines2.map(t=>t.length))*fs*0.52 + pad*2, h = lines2.length*fs*1.2 + pad*1.4, x = m[0]+3*hk, y = m[1]-h-3*hk;
     return `<g pointer-events="none"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${1.2*hk}" fill="${panel}" stroke="${esc(l.color)}" stroke-width="${.5*hk}"/>` +
       lines2.map((t,i)=>`<text x="${x+pad}" y="${y+pad*0.7+fs*(i+0.95)*1.1}" font-size="${fs}" font-weight="${i===0?700:400}" fill="${txt}">${esc(t)}</text>`).join('') + '</g>'; };
-  const countTxt = l => l.loaded ? `${capacity(l)} bats` : `${capacity(l)} empty hooks`;
+  const countTxt = l => l.loaded ? `${capacity(l)} ${pn(l, capacity(l))}` : `${capacity(l)} empty hooks`;
   if (showCounts) for (const l of S.lines){ if (!(sel && sel.k==='ln' && sel.id===l.id)) s += badge(l, [countTxt(l)]); }
   if (sel && sel.k==='ln'){ const l = getLn(sel.id), lc = loopCount(l), t = [countTxt(l)];
-    if (lc.lines.length > 1) t.push(`Whole loop: ${lc.bats} bats, ${lc.hooks} hooks`);
+    if (lc.lines.length > 1) t.push(`Whole loop: ${lc.bats} loaded, ${lc.hooks} hooks`);
     s += badge(l, t); }
   // dimensions
   const dimH = (x1,x2,y,t,c) => `<g pointer-events="none"><line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${c||mute}" stroke-width="${.3*RS}"/><line x1="${x1}" y1="${y-2.5*RS}" x2="${x1}" y2="${y+2.5*RS}" stroke="${c||mute}" stroke-width="${.3*RS}"/><line x1="${x2}" y1="${y-2.5*RS}" x2="${x2}" y2="${y+2.5*RS}" stroke="${c||mute}" stroke-width="${.3*RS}"/><text x="${(x1+x2)/2}" y="${y-1.8*RS}" font-size="${4.6*RS}" text-anchor="middle" fill="${c||txt}" paint-order="stroke" stroke="${panel}" stroke-width="${1.2*RS}">${t}</text></g>`;
@@ -1020,7 +1040,7 @@ function chainBOM(l){
   rows.push([`${nm} extended-pin links for pendants`, c.n, `one every ${c.every} pitches (${r1(c.pend)}")`]);
   rows.push([`${+l.teeth || 18}-tooth ${nm} plate sprockets`, c.sprockets, `${c.sprockets - (l.drive !== '' && l.drive != null ? 1 : 0) - (l.take !== '' && l.take != null ? 1 : 0)} idler${l.drive!==''&&l.drive!=null?', 1 drive':''}${l.take!==''&&l.take!=null?', 1 take-up':''}`]);
   rows.push(['Flange bearings', 2*c.sprockets, 'two per sprocket shaft']);
-  rows.push(['Pendants with barrel clamps', c.n, '']);
+  rows.push([`Pendants with ${pn(l, 1)} holders`, c.n, '']);
   if (l.drive !== '' && l.drive != null) rows.push(['Gearmotor, proximity sensor, index button, E-stop', 1, 'set each, at the drive corner']);
   return rows;
 }
@@ -1035,13 +1055,13 @@ function chainBox(l){
     <table><thead><tr><th>Part</th><th class="n">Qty</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}${r[2] ? `<div style="font-size:12px;color:var(--mute)">${esc(r[2])}</div>` : ''}</td><td class="n">${esc(String(r[1]))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function countBox(l){
-  const lc = loopCount(l), need = Math.ceil(24*l.pitch);
-  let h = `<div class="count"><div style="font-size:13px;color:var(--mute)">This line</div><div class="big">${l.loaded ? capacity(l)+' bats' : capacity(l)+' empty hooks'}</div>
-    <div style="font-size:13px">${Math.round(lineLen(l))}" of rail at ${r1(l.pitch)}" spacing.${l.loaded && capacity(l) < 24 ? ` ${need}" of rail holds 24.` : ''}</div>`;
+  const lc = loopCount(l);
+  let h = `<div class="count"><div style="font-size:13px;color:var(--mute)">This line</div><div class="big">${l.loaded ? capacity(l)+' '+pn(l, capacity(l)) : capacity(l)+' empty hooks'}</div>
+    <div style="font-size:13px">${Math.round(lineLen(l))}" of rail at ${r1(l.pitch)}" spacing.</div>`;
   if (lc.lines.length > 1){
-    h += `<div style="font-size:13px;color:var(--mute);margin-top:10px">Whole loop${lc.closed ? '' : ' (not closed: its ends don\u2019t meet)'}</div><div class="big">${lc.bats} bats</div>
+    h += `<div style="font-size:13px;color:var(--mute);margin-top:10px">Whole loop${lc.closed ? '' : ' (not closed: its ends don\u2019t meet)'}</div><div class="big">${lc.bats} ${pn(l, lc.bats)}</div>
       <div style="font-size:13px">${lc.hooks} hooks on ${Math.round(lc.len)}" of rail (${r1(lc.len/12)} ft).</div>
-      <table><thead><tr><th>Section</th><th class="n">Bats</th></tr></thead><tbody>${lc.rows.map(r=>`<tr${r.l===l?' style="font-weight:600"':''}><td><span class="sw" style="background:${esc(r.l.color)}"></span>${esc(r.l.name)}</td><td class="n">${r.l.loaded ? r.n : r.n+' empty'}</td></tr>`).join('')}</tbody></table>`;
+      <table><thead><tr><th>Section</th><th class="n">Holds</th></tr></thead><tbody>${lc.rows.map(r=>`<tr${r.l===l?' style="font-weight:600"':''}><td><span class="sw" style="background:${esc(r.l.color)}"></span>${esc(r.l.name)}</td><td class="n">${r.l.loaded ? r.n : r.n+' empty'}</td></tr>`).join('')}</tbody></table>`;
   }
   return h + '</div>';
 }
@@ -1052,8 +1072,8 @@ function inspector(){
       <li>Conveyor lines and ducts: drag points, add points on a segment, or type exact coordinates.</li>
       <li>Measure (M) shows a distance without saving it. Dimension (D) saves one on the drawing. Both snap to corners, edges and points.</li>
       <li>Label (T) puts text on the plan. Utility (U) places outlets, air drops, extinguishers and the like. Duct (K) draws a duct run.</li>
-      <li>Save layout keeps your changes on this page. Your browser also keeps a draft as you work.</li>
-      <li>Download DXF gives a file with a layer for each kind of thing. It saves as .txt because this page can't save .dxf; rename it to .dxf.</li></ul>`;
+      <li>${STANDALONE ? 'Save writes your layout file; Save as… makes a copy under a new name.' : 'Save layout keeps your changes on this page.'} Your browser also keeps a draft as you work.</li>
+      <li>Download DXF gives a CAD file with a layer for each kind of thing.${STANDALONE ? '' : " It saves as .txt because this page can't save .dxf; rename it to .dxf."}</li></ul>`;
     return;
   }
   const o = selObj(), btns = (extra) => `<div class="btns">${extra||''}<button data-a="dup">Duplicate</button><button data-a="del">Delete</button></div>`;
@@ -1141,10 +1161,13 @@ function inspector(){
     insp.innerHTML = `<h3>${esc(l.name)}</h3>
       <div class="row one"><label>Name<input type="text" data-f="name" value="${esc(l.name)}"></label></div>
       <div class="row one"><label>Type<select data-f="kind"><option value="rail" ${!isChain(l)?'selected':''}>Rail with hooks (square corners)</option><option value="chain" ${isChain(l)?'selected':''}>Roller-chain loop with sprockets</option></select></label></div>
-      ${isChain(l) ? chainFields(l) : `<div class="row">${num('pitch','Bat spacing',l.pitch,0.5)}<label>Colour<input type="color" data-f="color" value="${esc(l.color)}"></label></div>`}
-      <label class="chk"><input type="checkbox" data-f="loaded" ${l.loaded?'checked':''}> Carries bats (unchecked: empty hooks)</label>
+      ${isChain(l) ? chainFields(l) : `<div class="row">${num('pitch','Spacing between parts',l.pitch,0.5)}<label>Colour<input type="color" data-f="color" value="${esc(l.color)}"></label></div>`}
+      <div class="row"><label>What it carries<input type="text" data-f="part" value="${esc(l.part||'')}" placeholder="part"></label>${num('partLen','Part length (hanging)',partLen(l),0.5)}</div>
+      <div class="row">${num('partW','Part width',partR(l)*2,0.1)}${num('railH','Rail height',railY(l),0.5)}</div>
+      <div class="row">${num('drop','Rail to top of part',railY(l)-hangTop(l),0.5)}<span class="help" style="align-self:end">Hangs from ${r1(hangTop(l))}" down to ${r1(partBot(l))}".</span></div>
+      <label class="chk"><input type="checkbox" data-f="loaded" ${l.loaded?'checked':''}> Carries parts (unchecked: empty hooks returning)</label>
       <label class="chk"><input type="checkbox" data-f="closed" ${l.closed?'checked':''}> Closed loop</label>
-      <div class="row one"><label>Used for the drying-time table<select data-f="role"><option value="" ${!l.role?'selected':''}>No</option><option value="stain" ${l.role==='stain'?'selected':''}>Stain loop</option><option value="cure" ${l.role==='cure'?'selected':''}>Finisher to laser</option></select></label></div>
+      <div class="row">${num('cycle','Step time (seconds)',+l.cycle||0,1)}${num('dwellReq','Must stay on the line (min)',+l.dwellReq||0,1)}</div>
       ${isChain(l) ? chainBox(l) : countBox(l)}
       ${ptsTable(l)}
       <div class="btns"><button data-a="addpt">Add point at end</button><button data-a="rev">Reverse direction</button><button data-a="dup">Duplicate</button><button data-a="del">Delete line</button></div>`;
@@ -1389,7 +1412,8 @@ insp.addEventListener('change', ev => {
       if ((f==='startZ' || f==='endZ') && t.value.trim()===''){ o[f] = ''; }
       else { const v = parseFloat(t.value); if (!isFinite(v)) return;
         if (['w','d','h','clr','hz','hzF'].includes(f)) o[f] = Math.max(0, v);
-        else if (['pitch','dia','fs'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
+        else if (['pitch','dia','fs','partLen','partW','railH'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
+        else if (['drop','cycle','dwellReq'].includes(f)){ o[f] = Math.max(0, v); }
         else o[f] = v; } }
     else if (f === 'curveTxt'){ const c = parseCurve(t.value); if (c.length < 2){ status('Enter at least two lines like "1500 @ 9".'); return; } o.curve = c; }
     else if (f === 'preset'){ const P = FAN_PRESET[t.value]; if (!P) return; o.curve = P.curve.map(x=>[...x]); o.hp = P.hp; }
@@ -1441,7 +1465,7 @@ $('addEq').onchange = ev => { const c = CATALOG[+ev.target.value]; ev.target.val
   const e = {id:newId('e'), n:c.n, port:c.port||0, cfm:c.cfm||0, ...(c.collector ? {collector:true, hp:c.hp, curve:FAN_PRESET.hp5.curve.map(x=>[...x]), fanEff:0.6, filterSP:0} : {}), x:Math.round(vb.x+vb.w/2 - c.w/2), y:Math.round(vb.y+vb.h/2 - c.d/2), w:c.w, d:c.d, h:c.h, hood:!!c.hood, plenum:!!c.plenum, zone:!!c.zone, face:c.face||'none', clr:c.clr||0, cat:c.cat||''};
   e.x = Math.max(0, Math.min(S.room.W - e.w, e.x)); e.y = Math.max(0, Math.min(S.room.D - e.d, e.y));
   S.equip.push(e); sel = {k:'eq', id:e.id}; setTool('select'); commit(`Added ${c.n}. The size is typical; type your machine's numbers on the right.`); };
-$('addLn').onclick = () => { const l = {id:newId('L'), name:'New conveyor line', color:'#0f8b8d', aci:4, pitch:8, closed:false, loaded:true, role:'', pts:[[S.room.W/2-30, S.room.D/2],[S.room.W/2+30, S.room.D/2]]}; S.lines.push(l); sel = {k:'ln', id:l.id}; commit('Added. Drag its points or add more.'); };
+$('addLn').onclick = () => { const l = {id:newId('L'), name:'New conveyor line', color:'#0f8b8d', aci:4, pitch:12, closed:false, loaded:true, role:'', part:'part', partLen:24, partW:3, railH:Math.max(30, Math.min(90, S.room.H - 6)), drop:5, cycle:0, dwellReq:0, pts:[[S.room.W/2-30, S.room.D/2],[S.room.W/2+30, S.room.D/2]]}; S.lines.push(l); sel = {k:'ln', id:l.id}; commit('Added. Drag its points or add more.'); };
 $('undo').onclick = () => jump(-1); $('redo').onclick = () => jump(1);
 $('dots').onchange = e => { showDots = e.target.checked; plan(); };
 $('counts').onchange = e => { showCounts = e.target.checked; plan(); };
@@ -1451,25 +1475,22 @@ $('snapStep').onchange = e => { snapStep = parseFloat(e.target.value) || 1; plan
 $('snapEdge').onchange = e => { snapEdge = e.target.checked; };
 $('elbowD').addEventListener('change', e => { const v = parseFloat(e.target.value); if (!(v >= 0)) return; S.elbowD = v; commit(); });
 document.addEventListener('click', ev => { const d = document.querySelector('details.show[open]'); if (d && !d.contains(ev.target)) d.open = false; });
-for (const [id,k] of [['pFmin','flashMin'],['pFmax','flashMax'],['pCoats','coats']]) $(id).addEventListener('change', e => { const v = parseFloat(e.target.value); if (!(v>0)) return; S.process = {...(S.process||{}), [k]: k==='coats'?Math.round(v):v}; commit(); });
 
 /* ---------- numbers ---------- */
+const fmtMin = m => m < 90 ? `${r1(m)} min` : `${(m/60).toFixed(1)} h`;
+function timingRows(){ return S.lines.filter(l => l.loaded).map(l => { const n = capacity(l), c = +l.cycle || 0, need = +l.dwellReq || 0;
+  const dwell = c && n ? n*c/60 : null, perHr = c ? 3600/c : null, cMin = need && n ? need*60/n : null;
+  return {l, n, c, dwell, perHr, need, cMin, short: !!(c && cMin && c < cMin - 1e-9)}; }); }
 function stats(){
   $('lines').tBodies[0].innerHTML = S.lines.map(l => `<tr><td><span class="sw" style="background:${esc(l.color)}"></span>${esc(l.name)}</td><td class="n">${Math.round(lineLen(l))}"</td><td class="n">${r1(l.pitch)}"</td><td class="n">${l.loaded?capacity(l):'empty hooks'}</td></tr>`).join('');
-  const stain = S.lines.find(l=>l.role==='stain'), main = S.lines.filter(l=>l!==stain), mainLen = main.reduce((s,l)=>s+lineLen(l),0);
-  $('total').textContent = main.length ? `All lines other than the stain loop: ${Math.round(mainLen)}" of rail (${r1(mainLen/12)} ft).` : '';
-  const cure = S.lines.find(l=>l.role==='cure');
-  const P = S.process || (S.process = {flashMin:20, flashMax:30, coats:2});
-  for (const [id,k] of [['pFmin','flashMin'],['pFmax','flashMax'],['pCoats','coats']]) if (document.activeElement !== $(id)) $(id).value = P[k];
-  const fmtT = m => m < 90 ? `${Math.round(m)} min` : `${(m/60).toFixed(1)} hours`;
-  if (!stain){ $('pace').tBodies[0].innerHTML = '<tr><td colspan="6">Mark one line as the stain loop to see this.</td></tr>'; }
-  else { const n = capacity(stain), times = [...new Set([P.flashMin, P.flashMax])].filter(v=>v>0).sort((a,b)=>a-b);
-    $('pace').tBodies[0].innerHTML = times.map(rec => { if (!n) return ''; const pace = rec/n, perHr = 60/pace, fin = perHr/Math.max(1,P.coats), finPace = 60/fin, cureM = cure ? capacity(cure)*finPace : null;
-    return `<tr><td>${rec} min</td><td class="n">1 coat every ${pace.toFixed(2)} min</td><td class="n">${perHr.toFixed(0)}</td><td class="n">${fin.toFixed(0)}</td><td class="n">1 bat every ${finPace.toFixed(1)} min</td><td class="n">${cureM===null?'–':fmtT(cureM)}</td></tr>`; }).join(''); }
+  const allLen = S.lines.reduce((s,l)=>s+lineLen(l),0);
+  $('total').textContent = S.lines.length ? `All conveyors: ${Math.round(allLen)}" of rail (${r1(allLen/12)} ft).` : '';
+  $('pace').tBodies[0].innerHTML = timingRows().map(r => `<tr><td><span class="sw" style="background:${esc(r.l.color)}"></span>${esc(r.l.name)}</td><td class="n">${r.n}</td><td class="n">${r.c ? r1(r.c)+' s' : '–'}</td><td class="n">${r.dwell != null ? fmtMin(r.dwell) : '–'}</td><td class="n">${r.perHr != null ? Math.round(r.perHr) : '–'}</td><td class="n">${r.need ? fmtMin(r.need) : '–'}</td><td class="n ${r.short ? 'warn' : ''}">${r.cMin ? r1(r.cMin)+' s, '+Math.round(3600/r.cMin)+'/h' : '–'}</td></tr>`).join('') || '<tr><td colspan="7">No conveyors yet.</td></tr>';
   const {out} = checks(), am = aisleMsg(aisle());
   const dcw = []; try { const P = dPerf(); for (const C of P.cols) for (const n of C.mine){ const A = C.alone.get(n.d.id), a = A && A.branches[0], need = +n.src.cfm || 0; if (a && need && a.q < need) dcw.push(`${n.src.n} gets ${fmtQ(a.q)} CFM through ${n.d.name} even with every other gate shut. It needs ${fmtQ(need)}.`); const tb = C.tog && C.tog.branches.find(b => b.n === n); if (tb && need && tb.q < need && !(a && a.q < need)) dcw.push(`${n.src.n} drops to ${fmtQ(tb.q)} CFM when the machines marked to run together are on. It needs ${fmtQ(need)}.`); } } catch(e){}
   out.push(...dcw);
-  $('warns').innerHTML = `<li class="${am.ok?'':'warn'}">${esc(am.text)}</li>` + (out.length ? out.map(w=>`<li class="warn">${esc(w)}</li>`).join('') : '<li>Rails: loaded rails are at least 10" apart, and no rail runs over equipment the bats would hit.</li>');
+  for (const r of timingRows()) if (r.short) out.push(`${r.l.name}: at ${r1(r.c)} s a step, ${pn(r.l)} spend ${fmtMin(r.dwell)} on the line, short of the ${fmtMin(r.need)} they need. Slow the steps to ${r1(r.cMin)} s or add ${Math.ceil(r.need*60/r.c) - r.n} positions.`);
+  $('warns').innerHTML = `<li class="${am.ok?'':'warn'}">${esc(am.text)}</li>` + (out.length ? out.map(w=>`<li class="warn">${esc(w)}</li>`).join('') : '<li>Conveyors: loaded rails are at least 10" apart, and nothing hanging from them hits equipment, walls or ducts.</li>');
   if (document.activeElement !== $('elbowD')) $('elbowD').value = S.elbowD;
   $('ducts').tBodies[0].innerHTML = S.ducts.length ? S.ducts.map(du => { const st = ductStats(du); return `<tr><td>${esc(du.name)}</td><td>${esc(du.serves||'')}</td><td class="n">${du.dia}"</td><td class="n">${du.z}"</td><td class="n">${r1(st.len/12)} ft</td><td class="n">${st.elbows}</td><td class="n">${r1(st.eq/12)} ft</td></tr>`; }).join('') : '<tr><td colspan="7">No ducts yet. Pick the Duct tool above the plan and click each bend.</td></tr>';
   $('dcOut').innerHTML = dcSection();
@@ -1488,7 +1509,7 @@ function dxf(st){
   const D = st.room.D, W = st.room.W, T = st.room.T, out = [];
   const Y = y => +(D - y).toFixed(4), X = x => +x.toFixed(4);
   const layName = s => String(s).toUpperCase().replace(/[^A-Z0-9_-]+/g,'_').slice(0,31);
-  const layers = {WALLS:7, OPENINGS:8, RAMP:8, EQUIPMENT:7, HOODS:8, OPEN_SIDE:1, TEXT:7, BATS:9, ZONES:8, PLENUM:8, WORK_ZONES:30, WALLS_INT:7, ROOMS:4, DUCTS:6, DUCT_CL:6, UTILITIES:5, DIMS:3, LABELS:7};
+  const layers = {WALLS:7, OPENINGS:8, RAMP:8, EQUIPMENT:7, HOODS:8, OPEN_SIDE:1, TEXT:7, PARTS:9, ZONES:8, PLENUM:8, WORK_ZONES:30, WALLS_INT:7, ROOMS:4, DUCTS:6, DUCT_CL:6, UTILITIES:5, DIMS:3, LABELS:7};
   for (const l of st.lines) layers['CONV_'+layName(l.id)] = l.aci || 4;
   const g = (c,v) => out.push(String(c), String(v));
   const line = (lay,a,b) => { g(0,'LINE'); g(8,lay); g(10,X(a[0])); g(20,Y(a[1])); g(30,0); g(11,X(b[0])); g(21,Y(b[1])); g(31,0); };
@@ -1527,7 +1548,7 @@ function dxf(st){
   }
   for (const l of st.lines){
     poly('CONV_'+layName(l.id), l.pts, l.closed);
-    if (l.loaded) for (const [x,y] of batSpots(l)) circle('BATS', x, y, BAT_R);
+    if (l.loaded) for (const [x,y] of batSpots(l)) circle('PARTS', x, y, partR(l));
   }
   for (const e of st.equip){ const z = wzone(e); if (z) rect('WORK_ZONES', z.x, z.y, z.w, z.d); }
   for (const du of st.ducts){ const p = du.pts, r = du.dia/2;
@@ -1595,7 +1616,7 @@ $('nCancel').onclick = () => $('newBox').classList.remove('on');
 $('nGo').onclick = () => { const v = id => parseFloat($(id).value), W = v('nW'), D = v('nD'), H = v('nH'), T = v('nT');
   if (!(W >= 24 && D >= 24 && H >= 48 && T > 0)){ status('Give the room a width and depth of at least 24", a ceiling of at least 48" and a wall thickness.'); return; }
   const keep = $('nKeep').checked, old = S;
-  S = normS({name: $('nName').value.trim() || 'New layout', room:{W, D, H, T, openings:[], wallNames:{top:'TOP', bottom:'BOTTOM', left:'LEFT', right:'RIGHT'}}, equip: keep ? JSON.parse(JSON.stringify(old.equip)) : [], lines:[], ducts:[], dims:[], notes:[], utils:[], process: old.process, elbowD: old.elbowD});
+  S = normS({name: $('nName').value.trim() || 'New layout', room:{W, D, H, T, openings:[], wallNames:{top:'TOP', bottom:'BOTTOM', left:'LEFT', right:'RIGHT'}}, equip: keep ? JSON.parse(JSON.stringify(old.equip)) : [], lines:[], ducts:[], dims:[], notes:[], utils:[], walls:[], areas:[], elbowD: old.elbowD});
   $('newBox').classList.remove('on'); sel = {k:'room'}; setTool('select'); commit('New layout started. Add its doors on the right, then name the walls.'); };
 $('lname').addEventListener('change', e => { S.name = e.target.value.trim(); commit('Name set.'); });
 const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
@@ -1618,9 +1639,9 @@ async function makePDF(){
   const p = await planPNG(), maxW = PW-2*M, maxH = PH-2*M-70, sc = Math.min(maxW/p.w, maxH/p.h), iw = p.w*sc, ih = p.h*sc;
   doc.addImage(p.url, 'PNG', M + (maxW-iw)/2, M+42, iw, ih);
   doc.setFontSize(8.5); doc.setTextColor(92);
-  doc.text('Coloured lines are conveyor rails with a circle for each bat; dashed lines carry only empty hooks. Shaded floor is walkable at 28" without passing under hanging bats. Red edges are the open sides of booths and the finisher.', M, PH-M+4, {maxWidth: PW-2*M});
+  doc.text('Coloured lines are conveyor rails with a circle for each part; dashed lines carry only empty hooks. Shaded floor is walkable at 28" without passing under anything hanging below 6\'8". Red edges are the open sides of equipment.', M, PH-M+4, {maxWidth: PW-2*M});
   // page 2: numbers
-  doc.addPage(); head(name, `${today}  ·  Conveyor lines, output and checks`);
+  doc.addPage(); head(name, `${today}  ·  Conveyors, timing and checks`);
   let y = M+56;
   const table = (title, cols, rows, widths) => {
     doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(17); doc.text(title, M, y); y += 14;
@@ -1631,13 +1652,11 @@ async function makePDF(){
     y += 10;
   };
   const colL = M, half = (PW-2*M-24)/2;
-  table('Conveyor lines', ['Line','Rail length','Bat spacing','Bats it holds'], S.lines.map(l => [l.name, Math.round(lineLen(l))+'"', r1(l.pitch)+'"', l.loaded ? capacity(l) : 'empty hooks']), [210,65,65,70]);
-  const stain = S.lines.find(l=>l.role==='stain'), cure = S.lines.find(l=>l.role==='cure'), P = S.process || {flashMin:20,flashMax:30,coats:2};
-  if (stain && capacity(stain)) table(`Output, ${P.coats} stain coat${P.coats>1?'s':''} per bat`, ['Flash-off time','Booth pace','Bats / hour','To laser'],
-    [...new Set([P.flashMin,P.flashMax])].map(rec => { const n = capacity(stain), pace = rec/n, fin = (60/pace)/Math.max(1,P.coats), cm = cure ? capacity(cure)*(60/fin) : null; return [rec+' min', `1 coat / ${pace.toFixed(2)} min`, fin.toFixed(0), cm===null?'–':(cm<90?Math.round(cm)+' min':(cm/60).toFixed(1)+' h')]; }), [170,80,80,80]);
+  if (S.lines.length) table('Conveyors', ['Line','Rail length','Spacing','Holds'], S.lines.map(l => [l.name, Math.round(lineLen(l))+'"', r1(l.pitch)+'"', l.loaded ? `${capacity(l)} ${pn(l, capacity(l))}` : 'empty hooks']), [210,65,65,80]);
+  { const tr = timingRows().filter(r => r.c || r.need); if (tr.length) table('Line timing', ['Line','Step','Time on line','Per hour','Needs'], tr.map(r => [r.l.name, r.c ? r1(r.c)+' s' : '–', r.dwell != null ? fmtMin(r.dwell) : '–', r.perHr != null ? String(Math.round(r.perHr)) : '–', r.need ? fmtMin(r.need) + (r.short ? ' (short)' : '') : '–']), [170,60,80,60,80]); }
   const ch = checks(), am = aisleMsg(aisle());
   doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.text('Checks', M, y); y += 14; doc.setFont('helvetica','normal'); doc.setFontSize(9);
-  for (const t of [am.text.replace(' Turn on "Show 28" walkable floor" to see where.',''), ...(ch.out.length ? ch.out : ['Loaded rails are at least 10" apart, and no rail runs over equipment the bats would hit.'])]){ const ls = doc.splitTextToSize('• ' + t, 400); doc.text(ls, M, y); y += ls.length*11 + 3; }
+  for (const t of [am.text.replace(' Turn on "Show 28" walkable floor" to see where.',''), ...(ch.out.length ? ch.out : ['Conveyors: loaded rails are at least 10" apart, and nothing hanging from them hits equipment, walls or ducts.'])]){ const ls = doc.splitTextToSize('• ' + t, 400); doc.text(ls, M, y); y += ls.length*11 + 3; }
   // right column: equipment + 3D
   let y2 = M+56; const xR = M + 430;
   const s3 = shot3d(); if (s3){ const w3 = PW - M - xR, h3 = w3 * s3.h / s3.w; doc.addImage(s3.url, 'JPEG', xR, y2, w3, h3); y2 += h3 + 18; }
@@ -1782,16 +1801,17 @@ function build3d(){
     if (e.face==='top') add(new THREE.BoxGeometry(Math.max(1,e.w-8),e.h*.6,.6), dk, e.x+e.w/2, e.h*.45, e.y-.3);
     if (e.face==='bottom') add(new THREE.BoxGeometry(Math.max(1,e.w-8),e.h*.6,.6), dk, e.x+e.w/2, e.h*.45, e.y+e.d+.3);
   }
-  const batGeo = new THREE.CylinderGeometry(0.55, BAT_R, BAT, 10), batM = mat(0xc89b63);
+  const batM = mat(0xc89b63);
   for (const l of S.lines){
     TAG = {k:'ln', id:l.id};
     const rm = mat(new THREE.Color(l.color)), p = railPts(l), ch = isChain(l);
-    for (let i=1;i<p.length;i++){ const a=p[i-1], b=p[i], L=segLen(a,b); if (!L) continue; const o = add(new THREE.BoxGeometry(L+(ch?0.2:1.5),1.5,1.5), rm, (a[0]+b[0])/2, RAIL_Y, (a[1]+b[1])/2); o.rotation.y = -Math.atan2(b[1]-a[1], b[0]-a[0]); }
+    for (let i=1;i<p.length;i++){ const a=p[i-1], b=p[i], L=segLen(a,b); if (!L) continue; const o = add(new THREE.BoxGeometry(L+(ch?0.2:1.5),1.5,1.5), rm, (a[0]+b[0])/2, railY(l), (a[1]+b[1])/2); o.rotation.y = -Math.atan2(b[1]-a[1], b[0]-a[0]); }
     if (ch){ const g = chainGeo(l), cp = chainParts(l);
-      for (const c of g.corners){ add(new THREE.CylinderGeometry(c.r + .3, c.r + .3, .4, 24), mat(0x8a8f96), c.c[0], RAIL_Y, c.c[1]); add(new THREE.CylinderGeometry(.5, .5, 96 - RAIL_Y, 8), mat(0x666666), c.c[0], (96 + RAIL_Y)/2, c.c[1]); }
-      if (cp.drive){ add(new THREE.BoxGeometry(7, 5, 7), mat(0x2858a8), cp.drive.c[0], Math.min(S.room.H - 3, RAIL_Y + 3.5), cp.drive.c[1]); }
-      if (cp.sensor) add(new THREE.BoxGeometry(1.6, 1.6, 1.6), mat(0x3a9a52), cp.sensor[0], RAIL_Y - 4, cp.sensor[1]); }
-    for (const [x,z] of batSpots(l)){ add(new THREE.CylinderGeometry(.15,.15,RAIL_Y-KNOB,4), rm, x, (RAIL_Y+KNOB)/2, z); if (l.loaded) add(batGeo, batM, x, KNOB-BAT/2, z); }
+      for (const c of g.corners){ add(new THREE.CylinderGeometry(c.r + .3, c.r + .3, .4, 24), mat(0x8a8f96), c.c[0], railY(l), c.c[1]); if (S.room.H > railY(l)) add(new THREE.CylinderGeometry(.5, .5, S.room.H - railY(l), 8), mat(0x666666), c.c[0], (S.room.H + railY(l))/2, c.c[1]); }
+      if (cp.drive){ add(new THREE.BoxGeometry(7, 5, 7), mat(0x2858a8), cp.drive.c[0], Math.min(S.room.H - 3, railY(l) + 3.5), cp.drive.c[1]); }
+      if (cp.sensor) add(new THREE.BoxGeometry(1.6, 1.6, 1.6), mat(0x3a9a52), cp.sensor[0], railY(l) - 4, cp.sensor[1]); }
+    const ry = railY(l), ht = hangTop(l), pg = new THREE.CylinderGeometry(partR(l), partR(l), partLen(l), 10);
+    for (const [x,z] of batSpots(l)){ if (ry > ht) add(new THREE.CylinderGeometry(.15,.15,ry-ht,4), rm, x, (ry+ht)/2, z); if (l.loaded) add(pg, batM, x, ht-partLen(l)/2, z); }
   }
   // working zones on the floor
   TAG = null;
@@ -1879,6 +1899,10 @@ let t3 = null; const sched3d = () => { clearTimeout(t3); t3 = setTimeout(build3d
 
 /* ---------- layouts to start from ---------- */
 const ALTS = JSON.parse($('altdata').textContent);
+{ const IK = 'shop-builder-intro-hidden'; let hidden = false; try { hidden = localStorage.getItem(IK) === '1'; } catch(e){}
+  const showIntro = on => { $('intro').style.display = on ? '' : 'none'; try { localStorage.setItem(IK, on ? '0' : '1'); } catch(e){} };
+  if (hidden) $('intro').style.display = 'none';
+  $('introHide').onclick = () => showIntro(false); $('introShow').onclick = () => { showIntro(true); $('intro').scrollIntoView({behavior:'smooth', block:'start'}); }; }
 $('alts').innerHTML = ALTS.map((a,i) => `<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline"><h3 style="margin:0;font-size:16px">${esc(a.title)}</h3><button data-alt="${i}">Load this layout</button></div><ul class="help">${a.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></div>`).join('');
 $('alts').addEventListener('click', ev => { const b = ev.target.closest('button[data-alt]'); if (!b) return; const a = ALTS[+b.dataset.alt]; S = normS(JSON.parse(JSON.stringify(a.layout))); sel = null; commit(`Loaded ${a.title}. Undo to go back.`); });
 

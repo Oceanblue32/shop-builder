@@ -14,7 +14,9 @@ Open `dist/shop-builder.html` in Chrome or Edge. Double-clicking it works.
 
 The browser also keeps a draft as you work. If the page closes before you save, it offers to restore the draft the next time it opens.
 
-`layouts/finish-room.json` is the bat finishing room layout.
+It opens with a sample woodshop so there is something to explore. Press **New layout** to start your own, or **Help** to see the getting-started steps again. "Layouts to start from", at the bottom of the page, holds the sample and an empty building.
+
+`layouts/` holds saved layouts, including the bat finishing room and its earlier options.
 
 ## Changing it
 
@@ -25,7 +27,7 @@ npm install        # once, fetches three.js r128 and jsPDF 2.5.1
 python3 build.py   # writes dist/shop-builder.html
 ```
 
-`src/default-layout.json` is the layout the page opens with. `src/starting-layouts.json` holds the layouts listed under "Layouts to start from".
+`src/default-layout.json` is the layout the page opens with, and `src/starting-layouts.json` holds the layouts listed under "Layouts to start from". Both are written by `python3 tools/make_samples.py`.
 
 ## Licenses
 
