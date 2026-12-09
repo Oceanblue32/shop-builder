@@ -1,0 +1,9 @@
+{
+  "name": "shop-builder",
+  "private": true,
+  "description": "Libraries bundled into dist/shop-builder.html by build.py",
+  "dependencies": {
+    "jspdf": "2.5.1",
+    "three": "0.128.0"
+  }
+}

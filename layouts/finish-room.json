@@ -1,0 +1,234 @@
+{
+ "app": "shop-layout-editor",
+ "version": 1,
+ "layout": {
+  "room": {
+   "W": 240,
+   "D": 183.6,
+   "H": 96,
+   "T": 5,
+   "doorH": 80,
+   "openings": [
+    {
+     "wall": "top",
+     "a": 113,
+     "b": 195,
+     "sill": 6.5,
+     "label": "82\" double doors to office"
+    },
+    {
+     "wall": "bottom",
+     "a": 96,
+     "b": 134,
+     "sill": 0,
+     "label": "38\" opening to shop"
+    },
+    {
+     "wall": "left",
+     "a": 57.6,
+     "b": 131.6,
+     "sill": 0,
+     "label": "74\" opening to shop / shipping"
+    }
+   ],
+   "ramp": {
+    "x0": 113,
+    "x1": 195,
+    "depth": 50,
+    "rise": 6.5
+   },
+   "wallNames": {
+    "top": "OFFICE",
+    "bottom": "SHOP",
+    "left": "SHOP / SHIPPING",
+    "right": "EXTERIOR"
+   }
+  },
+  "equip": [
+   {
+    "id": "e1",
+    "n": "Engraving paint station",
+    "x": 4,
+    "y": 0,
+    "w": 44,
+    "d": 24,
+    "h": 36,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e2",
+    "n": "Laser engraver",
+    "x": 60,
+    "y": 0,
+    "w": 48,
+    "d": 30,
+    "h": 40,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e3",
+    "n": "Mixing table",
+    "x": 197,
+    "y": 0,
+    "w": 42,
+    "d": 24,
+    "h": 36,
+    "hood": true,
+    "face": "none"
+   },
+   {
+    "id": "e4",
+    "n": "Flammable cabinet",
+    "x": 222,
+    "y": 28,
+    "w": 18,
+    "d": 42,
+    "h": 43,
+    "hood": false,
+    "face": "left"
+   },
+   {
+    "id": "e5",
+    "n": "Flammable cabinet",
+    "x": 222,
+    "y": 70,
+    "w": 18,
+    "d": 42,
+    "h": 43,
+    "hood": false,
+    "face": "left"
+   },
+   {
+    "id": "e6",
+    "n": "Clear coat finisher",
+    "x": 32,
+    "y": 129,
+    "w": 31,
+    "d": 53,
+    "h": 83,
+    "hood": false,
+    "face": "right"
+   },
+   {
+    "id": "e7",
+    "n": "Stain booth",
+    "x": 156,
+    "y": 144,
+    "w": 34,
+    "d": 31,
+    "h": 88,
+    "hood": false,
+    "face": "left"
+   },
+   {
+    "id": "e8",
+    "n": "Exhaust plenum",
+    "x": 6,
+    "y": 129,
+    "w": 24,
+    "d": 53,
+    "h": 83,
+    "hood": false,
+    "face": "none",
+    "plenum": true
+   }
+  ],
+  "lines": [
+   {
+    "id": "S",
+    "name": "Stain loop",
+    "color": "#c8371e",
+    "aci": 1,
+    "pitch": 12,
+    "closed": true,
+    "loaded": true,
+    "role": "stain",
+    "pts": [
+     [
+      204,
+      136
+     ],
+     [
+      144,
+      136
+     ],
+     [
+      144,
+      120
+     ],
+     [
+      233,
+      120
+     ],
+     [
+      233,
+      175
+     ],
+     [
+      221,
+      175
+     ],
+     [
+      204,
+      175
+     ]
+    ]
+   },
+   {
+    "id": "B3",
+    "name": "Main loop: laser to paint",
+    "color": "#3f8f4f",
+    "aci": 3,
+    "pitch": 8,
+    "closed": false,
+    "loaded": true,
+    "role": "",
+    "pts": [
+     [
+      98,
+      94
+     ],
+     [
+      98,
+      119
+     ],
+     [
+      35,
+      119
+     ],
+     [
+      35,
+      93
+     ],
+     [
+      68,
+      93
+     ],
+     [
+      68,
+      59
+     ],
+     [
+      82,
+      59
+     ],
+     [
+      82,
+      94
+     ],
+     [
+      98,
+      94
+     ]
+    ]
+   }
+  ],
+  "process": {
+   "flashMin": 20,
+   "flashMax": 30,
+   "coats": 2
+  }
+ }
+}
