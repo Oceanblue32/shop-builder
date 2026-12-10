@@ -250,6 +250,12 @@ details.show>div{position:absolute;z-index:20;top:calc(100% + 4px);left:0;backgr
   </section>
 
   <section>
+    <h2>Compressed air</h2>
+    <p>Pick the tool used at each compressed air drop, and enter air use on any machine that draws air all the time. The tool figures are published averages at 90 psi, and the share of time running is a rule of thumb you can change on each drop. The compressor should cover the biggest tools running together, and the average use with room to rest. The main line is sized so it loses no more than 1 psi carrying the compressor's full output to the farthest drop, and is never smaller than 3/4". The number of people running tools is set in Electrical load.</p>
+    <div id="air"></div>
+  </section>
+
+  <section>
     <h2>Materials budget</h2>
     <p>A materials takeoff from everything marked New: framing and drywall from inside walls, doors, boxes, devices and wire from outlets and lights, pipe and fittings from duct runs, chain and sprockets from conveyors, and the price on each piece of equipment. Items marked Existing, Relocate or Remove are left out; the plan shows them grey, orange dashed and red dashed. Quantities use common rules of thumb (studs 16" on center plus 4 per door, drywall plus 10% waste), so check them against your own plans before you order. Labor, permits and the exterior shell are not included.</p>
     <div class="btns" style="margin-bottom:10px"><button id="stExist">Mark everything as existing</button><button id="stNew">Mark everything as new</button><button id="budgetCSV">Export shopping list (CSV)</button></div>
@@ -349,7 +355,7 @@ const CATALOG = [
   {g:'Shaping and drilling', n:'Hollow chisel mortiser', w:24, d:24, h:60, cat:'machine', face:'bottom', clr:30, port:0, cfm:0, ev:120, eph:1, hp:1},
   {g:'Shaping and drilling', n:'CNC router, 4x8', w:72, d:120, h:72, cat:'machine', face:'bottom', clr:36, port:6, cfm:800, ev:240, eph:1, ea:40},
   {g:'Dust and air', n:'Dust collector, cyclone', w:48, d:60, h:94, cat:'machine', clr:30, collector:true, hp:5, port:8, ev:240, eph:1},
-  {g:'Dust and air', n:'Air compressor, vertical', w:30, d:30, h:72, cat:'machine', clr:24, ev:240, eph:1, hp:5},
+  {g:'Dust and air', n:'Air compressor, vertical', w:30, d:30, h:72, cat:'machine', clr:24, ev:240, eph:1, hp:5, comp:true, ctype:'piston'},
   {g:'Benches and carts', n:'Workbench', w:72, d:30, h:36, cat:'bench', face:'bottom', clr:30},
   {g:'Benches and carts', n:'Rolling cart', w:36, d:24, h:36, cat:'bench'},
   {g:'Benches and carts', n:'Utility sink', w:24, d:24, h:36, cat:'utility', face:'bottom', clr:24},
@@ -1339,6 +1345,8 @@ function inspector(){
       <div class="row"><label>Kind<select data-f="kind">${Object.entries(UTIL).map(([k,v])=>`<option value="${k}" ${u.kind===k?'selected':''}>${esc(v.n)}</option>`).join('')}</select></label>${num('z','Height above floor',u.z??U.z,1)}</div>
       <div class="row">${num('x','x',u.x)}${num('y','y',u.y)}</div>
       <div class="row one"><label>Label on the plan<input type="text" data-f="label" value="${esc(u.label||'')}" placeholder="e.g. 30A, Lathe 1"></label></div>
+      ${u.kind === 'air' ? `<div class="row"><label>Tool used here<select data-f="tool"><option value="">Choose a tool</option>${Object.entries(AIRTOOL).map(([k,v]) => `<option value="${k}" ${u.tool===k?'selected':''}>${esc(v.n)} (${v.cfm} SCFM)</option>`).join('')}</select></label>${num('cfm','Or SCFM at 90 psi',+u.cfm||0,0.5)}</div>
+      <div class="row">${num('dutyP','Share of time running (%)', u.dutyP !== '' && u.dutyP != null ? +u.dutyP : Math.round(dropDuty(u)*100), 5)}<span class="help">${dropCfm(u) ? `${dropCfm(u)} SCFM, average ${(dropCfm(u)*dropDuty(u)).toFixed(1)}` : 'Not counted until a tool or SCFM is set.'}</span></div>` : ''}
       <div class="row">${statusSel(u)}${u.kind === 'light' ? num('watts', 'Watts', +u.watts || 40, 1) : ''}${['power','power2','light','air'].includes(u.kind) ? num('run', 'Wire or pipe run (ft)', +u.run || ({power:25, power2:40, light:15, air:15})[u.kind], 1) : '<span></span>'}</div>
       ${btns()}`;
   }
@@ -1538,7 +1546,7 @@ insp.addEventListener('change', ev => {
     else if (t.type==='number'){
       if ((f==='startZ' || f==='endZ') && t.value.trim()===''){ o[f] = ''; }
       else { const v = parseFloat(t.value); if (!isFinite(v)) return;
-        if (['w','d','h','clr','hz','hzF','price','hp','ea','ekw','svcA','spaces','watts'].includes(f)) o[f] = Math.max(0, v);
+        if (['w','d','h','clr','hz','hzF','price','hp','ea','ekw','svcA','spaces','watts','air','cfm90','psi','airMainFt','cfm','dutyP'].includes(f)) o[f] = Math.max(0, v);
         else if (['pitch','dia','fs','partLen','partW','railH','oc','run'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
         else if (['drop','cycle','dwellReq'].includes(f)){ o[f] = Math.max(0, v); }
         else o[f] = v; } }
@@ -1605,7 +1613,7 @@ insp.addEventListener('click', ev => {
 });
 const newId = p => { let i = 1; const used = new Set([...Object.values(COLL).flatMap(k => (S[k]||[]).map(x => x.id)), ...S.room.openings.map(o => o.id)]); while (used.has(p+i)) i++; return p+i; };
 /* ---------- my equipment: a library kept in this browser and carried inside each saved layout ---------- */
-const LIB_KEY = 'shop-builder-library', LIB_FIELDS = ['n','w','d','h','cat','face','clr','port','cfm','hood','plenum','zone','price','note','hz','hzF','collector','hp','curve','fanEff','filterSP','ev','eph','ea','ekw','panel','svcA','svcV','svcPh','spaces'];
+const LIB_KEY = 'shop-builder-library', LIB_FIELDS = ['n','w','d','h','cat','face','clr','port','cfm','hood','plenum','zone','price','note','hz','hzF','collector','hp','curve','fanEff','filterSP','ev','eph','ea','ekw','panel','svcA','svcV','svcPh','spaces','comp','cfm90','ctype','psi','air'];
 let LIB = []; try { LIB = JSON.parse(localStorage.getItem(LIB_KEY) || '[]'); if (!Array.isArray(LIB)) LIB = []; } catch(e){ LIB = []; }
 const libSave = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(LIB)); } catch(e){} fillCatalog(); renderLib(); };
 const libPick = e => { const o = {}; for (const k of LIB_FIELDS) if (e[k] !== undefined && e[k] !== '' && e[k] !== false) o[k] = JSON.parse(JSON.stringify(e[k])); return o; };
@@ -1625,7 +1633,7 @@ function renderLib(){
   $('utilKind').innerHTML = Object.entries(UTIL).map(([k,v]) => `<option value="${k}">${esc(v.n)}</option>`).join('');
   $('utilKind').onchange = () => setTool('util'); }
 $('addEq').onchange = ev => { const v = ev.target.value; ev.target.value = ''; const lib = v.startsWith('L:') ? LIB.find(x => x.id === v.slice(2)) : null, c = lib || CATALOG[+v]; if (!c) return;
-  const e = {id:newId('e'), n:c.n, port:c.port||0, cfm:c.cfm||0, ...(c.collector ? {collector:true, hp:c.hp, curve:(c.curve || FAN_PRESET.hp5.curve).map(x=>[...x]), fanEff:c.fanEff||0.6, filterSP:c.filterSP||0} : {}), ...Object.fromEntries(['ev','eph','ea','ekw','panel','svcA','svcV','svcPh','spaces'].filter(k => c[k] != null).map(k => [k, c[k]])), ...(c.hp != null && !c.collector ? {hp:c.hp} : {}), ...(lib ? {price:lib.price||0, note:lib.note||'', hz:lib.hz||0, hzF:lib.hzF||0, lib:lib.id} : {}), x:Math.round(vb.x+vb.w/2 - c.w/2), y:Math.round(vb.y+vb.h/2 - c.d/2), w:c.w, d:c.d, h:c.h, hood:!!c.hood, plenum:!!c.plenum, zone:!!c.zone, face:c.face||'none', clr:c.clr||0, cat:c.cat||''};
+  const e = {id:newId('e'), n:c.n, port:c.port||0, cfm:c.cfm||0, ...(c.collector ? {collector:true, hp:c.hp, curve:(c.curve || FAN_PRESET.hp5.curve).map(x=>[...x]), fanEff:c.fanEff||0.6, filterSP:c.filterSP||0} : {}), ...Object.fromEntries(['ev','eph','ea','ekw','panel','svcA','svcV','svcPh','spaces','comp','ctype','air'].filter(k => c[k] != null).map(k => [k, c[k]])), ...(c.hp != null && !c.collector ? {hp:c.hp} : {}), ...(lib ? {price:lib.price||0, note:lib.note||'', hz:lib.hz||0, hzF:lib.hzF||0, lib:lib.id} : {}), x:Math.round(vb.x+vb.w/2 - c.w/2), y:Math.round(vb.y+vb.h/2 - c.d/2), w:c.w, d:c.d, h:c.h, hood:!!c.hood, plenum:!!c.plenum, zone:!!c.zone, face:c.face||'none', clr:c.clr||0, cat:c.cat||''};
   e.x = Math.max(0, Math.min(S.room.W - e.w, e.x)); e.y = Math.max(0, Math.min(S.room.D - e.d, e.y));
   S.equip.push(e); sel = {k:'eq', id:e.id}; setTool('select'); commit(lib ? `Added ${c.n} from your equipment.` : `Added ${c.n}. The size is typical; type your machine's numbers on the right, then save it to your equipment.`); };
 $('libList').addEventListener('click', ev => { const b = ev.target.closest('button[data-libdel]'); if (!b) return; const x = LIB.find(y => y.id === b.dataset.libdel); LIB = LIB.filter(y => y !== x); libSave(); if (x) status(`Removed ${x.n} from your equipment. Equipment already on the plan stays.`); });
@@ -1754,10 +1762,81 @@ function powerFields(e){
       <div class="row">${num('svcA','Service size (A)',+e.svcA||200,1)}<label>Voltage<select data-f="svcV">${[240,208,480].map(v => `<option value="${v}" ${String(e.svcV||240)===String(v)?'selected':''}>${v}V</option>`).join('')}</select></label></div>
       <div class="row"><label>Phase<select data-f="svcPh">${[['1','Single-phase'],['3','Three-phase']].map(([k,v]) => `<option value="${k}" ${String(e.svcPh||1)===k?'selected':''}>${v}</option>`).join('')}</select></label>${num('spaces','Breaker spaces',+e.spaces||40,1)}</div>`;
   const F = flcOf(e);
-  return `<h3 style="margin-top:12px">Power</h3>
+  const airF = isComp(e) ? `<h3 style="margin-top:12px">Compressor</h3>
+      <div class="row">${num('cfm90','Delivers SCFM at 90 psi',+e.cfm90||0,0.5)}<label>Type<select data-f="ctype"><option value="piston" ${e.ctype!=='screw'?'selected':''}>Piston</option><option value="screw" ${e.ctype==='screw'?'selected':''}>Rotary screw</option></select></label></div>
+      <div class="row">${num('psi','Line pressure (psi)',+e.psi||90,5)}${num('airMainFt','Main line length (ft, blank to estimate)',+e.airMainFt||0,5)}</div>`
+    : `<div class="row">${num('air','Air use, all the time (SCFM)',+e.air||0,0.5)}<span></span></div>`;
+  return airF + `<h3 style="margin-top:12px">Power</h3>
       <div class="row"><label>Voltage<select data-f="ev"><option value="">Not powered</option>${[120,208,240,480].map(v => `<option value="${v}" ${String(e.ev)===String(v)?'selected':''}>${v}V</option>`).join('')}</select></label><label>Phase<select data-f="eph">${[['1','Single-phase'],['3','Three-phase']].map(([k,v]) => `<option value="${k}" ${String(e.eph||1)===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
       <div class="row">${e.collector ? '<span class="help">Motor hp is set with the collector above.</span>' : num('hp','Motor hp',+e.hp||0,0.5)}${num('ea','Or nameplate amps',+e.ea||0,0.5)}</div>
       <div class="row">${num('ekw','Or heater kW',+e.ekw||0,0.5)}<span class="help">${F ? `Full-load ${F.a.toFixed(1)} A (${F.src === 'nameplate' ? 'nameplate' : F.src === 'kW' ? 'from kW' : 'NEC table'})` : e.ev ? 'Enter hp, amps or kW.' : 'Set a voltage to count this machine in the electrical load.'}</span></div>`; }
+/* ---------- compressed air ----------
+   Tool air use in SCFM at 90 psi from published averages (Engineering ToolBox, MITM air estimating guide); duty is a rule of thumb you can change.
+   Pipe pressure drop: dp (psi) = 1.28 x (Q/60)^1.85 x L / (ID^5 x P), Q in SCFM, L equivalent feet, ID inches, P psig (the form EXAIR uses). */
+const AIRTOOL = {
+  blow:   {n:'Blow gun', cfm:3, duty:0.1},
+  brad:   {n:'Brad nailer', cfm:0.5, duty:0.1},
+  frame:  {n:'Framing nailer', cfm:2.5, duty:0.1},
+  spray:  {n:'Spray gun, conventional (30–70 psi)', cfm:7, duty:0.5},
+  hvlp:   {n:'HVLP spray gun', cfm:12, duty:0.5},
+  da:     {n:'Dual-action sander', cfm:13, duty:0.75},
+  sline:  {n:'Straight-line sander', cfm:7, duty:0.75},
+  die:    {n:'Die grinder, 1/4"', cfm:6, duty:0.5},
+  drill:  {n:'Drill, 3/8" or 1/2"', cfm:4, duty:0.3},
+  impact: {n:'Impact wrench, 1/2"', cfm:7.5, duty:0.2},
+  motor:  {n:'Air motor, 1 hp', cfm:15, duty:1},
+  saw:    {n:'Circular saw, 8"', cfm:12, duty:0.4},
+};
+const PIPE40 = [['1/2"',0.622],['3/4"',0.824],['1"',1.049],['1-1/4"',1.380],['1-1/2"',1.610],['2"',2.067],['2-1/2"',2.469],['3"',3.068]];
+const airDP = (q, L, id, p) => 1.28 * Math.pow(q/60, 1.85) * L / (Math.pow(id, 5) * p);
+const isComp = e => e.comp || /compressor/i.test(e.n);
+const dropTool = u => AIRTOOL[u.tool] || null;
+const dropCfm = u => +u.cfm > 0 ? +u.cfm : (dropTool(u) ? dropTool(u).cfm : 0);
+const dropDuty = u => (u.dutyP !== '' && u.dutyP != null && +u.dutyP >= 0) ? Math.min(1, +u.dutyP/100) : (dropTool(u) ? dropTool(u).duty : 0.5);
+function airCalc(){
+  const C = S.equip.find(e => isComp(e) && !e.zone && stOf(e) !== 'remove') || null;
+  const drops = S.utils.filter(u => u.kind === 'air' && stOf(u) !== 'remove');
+  const mach = S.equip.filter(e => +e.air > 0 && !isComp(e) && stOf(e) !== 'remove');
+  const D = drops.map(u => ({u, cfm: dropCfm(u), duty: dropDuty(u), name: u.label || (dropTool(u) ? dropTool(u).n : 'Air drop')})).map(d => ({...d, avg: d.cfm*d.duty}));
+  const machAir = mach.reduce((s,e) => s + +e.air, 0);
+  const avg = D.reduce((s,d) => s + d.avg, 0) + machAir, leak = avg*0.10;
+  const ops = Math.max(1, Math.round(+S.ops || 1)), peakTools = [...D].sort((a,b) => b.cfm - a.cfm).slice(0, ops);
+  const peak = peakTools.reduce((s,d) => s + d.cfm, 0) + machAir;
+  const screw = C && C.ctype === 'screw', need = Math.max(peak, (avg + leak) / (screw ? 1 : 0.75));
+  const have = C ? (+C.cfm90 > 0 ? +C.cfm90 : 0) : 0, P = C && +C.psi > 0 ? +C.psi : 90;
+  // main: longest square-cornered path from the compressor to a drop, plus the drop from the ceiling, times 1.5 for fittings
+  let run = 0, far = null;
+  if (C){ const cx = C.x + C.w/2, cy = C.y + C.d/2; for (const d of D){ const r = (Math.abs(d.u.x - cx) + Math.abs(d.u.y - cy) + Math.max(0, S.room.H - (+d.u.z || 60)))/12; if (r > run){ run = r; far = d; } } }
+  const L = C && +C.airMainFt > 0 ? +C.airMainFt : run*1.5, Q = Math.max(have, peak, need);
+  const sizes = PIPE40.map(([n, id]) => ({n, id, dp: L > 0 && Q > 0 ? airDP(Q, L, id, P) : 0}));
+  const pick = sizes.slice(1).find(s => s.dp <= 1) || sizes[sizes.length-1];   // 3/4" minimum for a main, at most 1 psi lost
+  const warn = [];
+  if (!C && (D.length || mach.length)) warn.push('Add an air compressor to the plan and enter what it delivers at 90 psi, so the air use can be checked against it.');
+  if (C && !(have > 0)) warn.push(`Enter the air ${C.n} delivers in SCFM at 90 psi (on its tag or spec sheet, not the displacement figure).`);
+  if (C && have > 0 && have < need) warn.push(`${C.n} delivers ${have} SCFM and the shop needs about ${need.toFixed(1)}. ${peak > have ? 'The biggest tools in use together need more than it can make, so pressure will sag while they run.' : 'It would run more than three quarters of the time, which shortens a piston compressor’s life.'}`);
+  for (const d of D) if (d.cfm > 20) warn.push(`${d.name} uses ${d.cfm} SCFM; run a 3/4" drop and 3/8" or larger hose to it.`);
+  if (D.some(d => !(d.cfm > 0))) warn.push(`${D.filter(d => !(d.cfm > 0)).length} air drop${D.filter(d => !(d.cfm > 0)).length === 1 ? ' has' : 's have'} no tool set and ${D.filter(d => !(d.cfm > 0)).length === 1 ? 'is' : 'are'} not counted.`);
+  return {C, D, mach, machAir, avg, leak, ops, peakTools, peak, screw, need, have, P, run, far, L, Q, sizes, pick, warn}; }
+function airHTML(){
+  const A = airCalc(); if (!A.D.length && !A.mach.length && !A.C) return '<p>No air drops or compressor on the plan yet. Add Compressed air drops from the Utilities tool and pick the tool used at each.</p>';
+  let h = '';
+  if (A.D.length || A.mach.length){
+    h += `<div class="scroll"><table><thead><tr><th>Air use</th><th>Status</th><th class="n">SCFM at 90 psi</th><th class="n">Share of time running</th><th class="n">Average SCFM</th></tr></thead><tbody>`;
+    h += A.D.map(d => `<tr><td>${esc(d.name)}</td><td>${STATUS[stOf(d.u)]}</td><td class="n">${d.cfm}</td><td class="n">${Math.round(d.duty*100)}%</td><td class="n">${d.avg.toFixed(1)}</td></tr>`).join('');
+    h += A.mach.map(e => `<tr><td>${esc(e.n)}</td><td>${STATUS[stOf(e)]}</td><td class="n">${+e.air}</td><td class="n">100%</td><td class="n">${(+e.air).toFixed(1)}</td></tr>`).join('');
+    h += `</tbody></table></div>`; }
+  h += `<table style="max-width:620px;margin-top:12px"><tbody>
+    <tr><td>Average use</td><td class="n">${A.avg.toFixed(1)} SCFM</td></tr>
+    <tr><td>Leaks, 10% of average</td><td class="n">${A.leak.toFixed(1)} SCFM</td></tr>
+    <tr><td>Peak with ${A.ops} ${A.ops === 1 ? 'person' : 'people'} on the biggest tools${A.peakTools.length ? ` (${A.peakTools.map(d => esc(d.name)).join(', ')})` : ''}${A.machAir ? ' plus machines' : ''}</td><td class="n">${A.peak.toFixed(1)} SCFM</td></tr>
+    <tr><td><b>Compressor should deliver at least</b> (${A.screw ? 'rotary screw, can run all the time' : 'piston compressor, running no more than 75% of the time'})</td><td class="n"><b>${A.need.toFixed(1)} SCFM</b></td></tr>
+    <tr><td>${A.C ? esc(A.C.n) + ' delivers' : 'No compressor on the plan'}</td><td class="n">${A.C ? (A.have ? A.have + ' SCFM' : 'not set') : ''}</td></tr></tbody></table>`;
+  if (A.C && A.L > 0){
+    h += `<p style="margin-top:12px">Main line: about <b>${Math.round(A.L)} ft</b> equivalent length ${+A.C.airMainFt > 0 ? '(set on the compressor)' : `(${Math.round(A.run)} ft to the farthest drop${A.far ? `, ${esc(A.far.name)}` : ''}, plus half again for fittings)`}, carrying ${A.Q.toFixed(1)} SCFM at ${A.P} psi. Pressure lost in schedule 40 pipe of each size:</p>
+      <div class="scroll"><table style="max-width:620px"><thead><tr><th>Pipe</th><th class="n">Inside diameter</th><th class="n">Pressure lost</th><th></th></tr></thead><tbody>${A.sizes.slice(0,6).map(s => `<tr><td>${s.n}</td><td class="n">${s.id.toFixed(3)}"</td><td class="n">${s.dp < 0.05 ? '<0.05' : s.dp.toFixed(s.dp < 1 ? 2 : 1)} psi</td><td>${s === A.pick ? '<b>Recommended</b>' : ''}</td></tr>`).join('')}</tbody></table></div>
+      <p class="help">Aluminum and copper air systems use their own inside diameters; compare them by inside diameter. Run 1/2" drops off the top of the main to each station.</p>`; }
+  if (A.warn.length) h += `<ul class="warns">${A.warn.map(w => `<li class="warn">${esc(w)}</li>`).join('')}</ul>`;
+  return h; }
 /* ---------- status and materials takeoff ----------
    Every item can be New, Existing, Relocate or Remove. Only New items are taken off.
    Quantities use common framing and trade rules of thumb; prices are whatever the user enters. */
@@ -1842,12 +1921,13 @@ function takeoff(){
     if (u.kind === 'power'){ outlets++; add('Electrical', 'box|1g', 'Electrical box, 1-gang', 'each', 1); add('Electrical', 'rcpt|20', 'Duplex receptacle, 20A', 'each', 1); add('Electrical', 'plate|1g', 'Cover plate, 1-gang', 'each', 1); add('Electrical', 'nm|12/2', '12/2 NM-B cable', 'ft', run || 25); }
     else if (u.kind === 'power2'){ add('Electrical', 'box|4sq', 'Electrical box, 4" square', 'each', 1); add('Electrical', 'rcpt|240', '240V receptacle, 30A', 'each', 1); add('Electrical', 'plate|4sq', 'Cover, 4" square', 'each', 1); add('Electrical', 'nm|10/2', '10/2 NM-B cable', 'ft', run || 40); add('Electrical', 'brk|2p30', 'Breaker, 30A 2-pole', 'each', 1); }
     else if (u.kind === 'light'){ add('Lighting', 'fixture', 'Light fixture', 'each', 1); add('Lighting', 'box|ceil', 'Ceiling box', 'each', 1); add('Lighting', 'nm|14/2', '14/2 NM-B cable', 'ft', run || 15); }
-    else if (u.kind === 'air'){ add('Compressed air', 'airdrop', 'Air drop kit (tee, valve, coupler)', 'each', 1); add('Compressed air', 'airpipe', 'Air line pipe', 'ft', run || 15); }
+    else if (u.kind === 'air'){ add('Compressed air', 'airdrop', 'Air drop kit (tee, valve, coupler)', 'each', 1); add('Compressed air', 'airpipe|1/2"', 'Air drop pipe, 1/2"', 'ft', run || 15); }
     else if (u.kind === 'water') add('Plumbing', 'water', 'Water supply connection', 'each', 1);
     else if (u.kind === 'drain') add('Plumbing', 'drain', 'Floor drain', 'each', 1);
     else if (u.kind === 'ext') add('Safety', 'ext', 'Fire extinguisher', 'each', 1);
     else if (u.kind === 'eye') add('Safety', 'eye', 'Eyewash station', 'each', 1);
     else if (u.kind === 'exit') add('Safety', 'exit', 'Exit sign', 'each', 1); }
+  { const A = airCalc(); if (A.C && stOf(A.C) === 'new' && A.L > 0) add('Compressed air', `airpipe|${A.pick.n}`, `Air main pipe, ${A.pick.n}`, 'ft', Math.ceil(A.L/1.5)); }
   if (outlets) add('Electrical', 'brk|1p20', 'Breaker, 20A single-pole (one per 4 outlets)', 'each', ftc(outlets/4));
   const lights = S.utils.filter(u => u.kind === 'light' && stOf(u) === 'new').length; if (lights) add('Lighting', 'switch', 'Single-pole switch (one per 6 fixtures)', 'each', ftc(lights/6));
   // dust collection
@@ -1912,7 +1992,7 @@ function stats(){
   $('dcOut').innerHTML = dcSection();
   const chains = S.lines.filter(isChain);
   $('convParts').innerHTML = chains.length ? chains.map(l => `<h3 style="font-size:16px;margin:14px 0 6px">${esc(l.name)}</h3><div class="scroll"><table><thead><tr><th>Part</th><th class="n">Qty</th><th>Note</th></tr></thead><tbody>${chainBOM(l).map(r => `<tr><td>${esc(r[0])}</td><td class="n">${esc(String(r[1]))}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table></div>`).join('') : '<p>No roller-chain loops yet. Select a conveyor line and set its type to "Roller-chain loop with sprockets".</p>';
-  $('elec').innerHTML = elecHTML(); if (document.activeElement !== $('opsN')) $('opsN').value = Math.max(1, Math.round(+S.ops || 1));
+  $('elec').innerHTML = elecHTML(); $('air').innerHTML = airHTML(); if (document.activeElement !== $('opsN')) $('opsN').value = Math.max(1, Math.round(+S.ops || 1));
   if (!$('budget').contains(document.activeElement)) $('budget').innerHTML = budgetHTML();
   $('useRef').checked = S.useRef !== false;
   if (document.activeElement !== $('allowPct')) $('allowPct').value = +S.allow || 0; if (document.activeElement !== $('taxPct')) $('taxPct').value = +S.tax || 0;
@@ -2120,6 +2200,24 @@ async function makePDF(){
     doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(150, 40, 20);
     for (const w of C.warn){ const ls = doc.splitTextToSize(w, 720); if (y + ls.length*11 > PH - M){ doc.addPage(); y = M+20; } doc.text(ls, M, y + 4); y += ls.length*11 + 4; }
     doc.setTextColor(92); doc.setFontSize(8.5); const nt = doc.splitTextToSize('Motor amps from NEC Tables 430.248 and 430.250 by hp; wire at 125% of full-load amps (430.22); motor breaker up to 250% (430.52); service load at 125% of the largest motor plus the rest (430.24), outlets at 180 VA, lights at 125%. Assumes every machine can run at once. An electrician sizes the real circuits.', 720);
+    if (y + nt.length*10 > PH - M){ doc.addPage(); y = M+20; } doc.text(nt, M, y + 8); } }
+  // compressed air
+  { const A = airCalc(); if (A.D.length || A.mach.length){
+    doc.addPage(); head(name, `${today}  ·  Compressed air`); y = M+56;
+    const wA = [360, 90, 120, 110], rA = [false, false, true, true];
+    const rowA = (cells, bold) => { if (y > PH - M){ doc.addPage(); y = M+20; } doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(9); doc.setTextColor(17); let x = M; cells.forEach((v,i) => { doc.text(String(v), rA[i] ? x + wA[i] - 4 : x + (i ? 8 : 0), y, {align: rA[i] ? 'right' : 'left'}); x += wA[i]; }); y += 4; doc.setDrawColor(bold ? 17 : 215); doc.line(M, y, M + 680, y); y += 11; };
+    rowA(['Air use','Status','SCFM at 90 psi','Average SCFM'], true);
+    for (const d of A.D) rowA([d.name, STATUS[stOf(d.u)], d.cfm, d.avg.toFixed(1)]);
+    for (const e of A.mach) rowA([e.n, STATUS[stOf(e)], +e.air, (+e.air).toFixed(1)]);
+    y += 8;
+    rowA(['Average use plus 10% for leaks', '', '', (A.avg + A.leak).toFixed(1)]); rowA([`Peak, ${A.ops} ${A.ops === 1 ? 'person' : 'people'} on the biggest tools`, '', '', A.peak.toFixed(1)]);
+    rowA([`Compressor should deliver at least (${A.screw ? 'rotary screw' : 'piston, at most 75% running'})`, '', '', A.need.toFixed(1)], true);
+    rowA([A.C ? `${A.C.n} delivers` : 'No compressor on the plan', '', '', A.C && A.have ? A.have : '-']);
+    if (A.C && A.L > 0){ y += 6; rowA([`Main line, about ${Math.round(A.L)} ft equivalent at ${A.Q.toFixed(1)} SCFM, ${A.P} psi`, 'Pipe', 'Inside dia.', 'Pressure lost'], true);
+      for (const z of A.sizes.slice(0,6)) rowA([z === A.pick ? 'Recommended' : '', z.n, z.id.toFixed(3) + '"', (z.dp < 0.05 ? '<0.05' : z.dp.toFixed(z.dp < 1 ? 2 : 1)) + ' psi']); }
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(150, 40, 20);
+    for (const w of A.warn){ const ls = doc.splitTextToSize(w, 680); if (y + ls.length*11 > PH - M){ doc.addPage(); y = M+20; } doc.text(ls, M, y + 4); y += ls.length*11 + 4; }
+    doc.setTextColor(92); doc.setFontSize(8.5); const nt = doc.splitTextToSize('Tool air use from published averages at 90 psi; share of time running is a rule of thumb. Pressure loss from dp = 1.28 x (SCFM/60)^1.85 x L / (ID^5 x psig), schedule 40 inside diameters. Main length is estimated from the plan unless set on the compressor.', 680);
     if (y + nt.length*10 > PH - M){ doc.addPage(); y = M+20; } doc.text(nt, M, y + 8); } }
   // materials budget
   { const B = budgetSummary(); if (B.rows.length){
