@@ -301,6 +301,7 @@ const normS = s => {
     if (l.role === 'stain' && !(l.dwellReq > 0) && s.process && s.process.flashMin > 0) l.dwellReq = s.process.flashMin;
   }
   for (const l of s.lines) if (l.kind === 'chain'){ if (!['40','50','60'].includes(l.chain)) l.chain = '40'; if (!(l.every > 0)) l.every = 24; if (!(l.teeth >= 8)) l.teeth = 18; l.pitch = {'40':.5,'50':.625,'60':.75}[l.chain] * l.every; }
+  if (!s.room.notch || typeof s.room.notch !== 'object') s.room.notch = {}; syncNotch(s);
   return s; };
 const SAVED = JSON.stringify(normS(JSON.parse(SAVED_RAW)));
 let S = JSON.parse(SAVED);
@@ -571,7 +572,7 @@ const alongWall = (R, ref, p) => { const f = wFrame(R, ref); return (p[0]-f.a[0]
 const wallLabel = ref => EXT.includes(ref) ? (S.room.wallNames[ref] || ref) : ((S.walls.find(w => w.id === ref) || {}).name || 'Wall ' + String(ref).replace(/^w/, ''));
 /* solid pieces of a wall between its openings, as [s0, s1] */
 function wallPieces(R, ref){ const f = wFrame(R, ref), out = []; let cur = 0;
-  for (const o of R.openings.filter(o => o.wall === ref).sort((x,y) => x.a - y.a)){ if (o.a > cur) out.push([cur, o.a]); cur = Math.max(cur, o.b); }
+  for (const o of [...R.openings.filter(o => o.wall === ref), ...(EXT.includes(ref) ? extCuts(R, ref).map(([a,b]) => ({a,b})) : [])].sort((x,y) => x.a - y.a)){ if (o.a > cur) out.push([cur, o.a]); cur = Math.max(cur, o.b); }
   if (cur < f.len) out.push([cur, f.len]); return out; }
 function arcPts(c, r, a0, a1, k){ const out = []; k = k || 12; for (let i=0;i<=k;i++){ const a = a0 + (a1-a0)*i/k; out.push([c[0]+r*Math.cos(a), c[1]+r*Math.sin(a)]); } return out; }
 function doorGeo(R, o){
@@ -588,9 +589,69 @@ function doorGeo(R, o){
   const gap = [wallP(R,f,o.a,-T), wallP(R,f,o.b,-T), wallP(R,f,o.b,0), wallP(R,f,o.a,0)];
   return {leaves, arcs, ramp, gap, f};
 }
-const AREA = {shop:['Shop','#8a8f96'], finish:['Finishing','#d98a1c'], office:['Office','#2f6db3'], bath:['Bathroom','#0f8b8d'], break:['Breakroom','#3f8f4f'], ship:['Shipping and receiving','#7a4fa3'], storage:['Storage','#b59b00'], mech:['Mechanical / electrical','#c8371e'], hall:['Hallway','#5c5852'], other:['Other','#5c5852']};
+const AREA = {shop:['Shop','#8a8f96'], finish:['Finishing','#d98a1c'], office:['Office','#2f6db3'], bath:['Bathroom','#0f8b8d'], break:['Breakroom','#3f8f4f'], ship:['Shipping and receiving','#7a4fa3'], storage:['Storage','#b59b00'], mech:['Mechanical / electrical','#c8371e'], hall:['Hallway','#5c5852'], mezz:['Mezzanine','#6b5b95'], other:['Other','#5c5852']};
 const sqft = a => Math.round(a.w * a.d / 144);
 const OPTYPE = {open:'Opening, no door', door:'Single door', double:'Double doors', overhead:'Overhead door'};
+/* ---------- L-shaped buildings: corner cut-outs ----------
+   R.notch = {tl, tr, bl, br}: each {w, d} removes that corner of the outside rectangle. The cut-out edges become exterior walls
+   (generated into S.walls with ids nw-<corner>-1/2 so doors on them survive edits). */
+const CORNERS = {tl:'top left', tr:'top right', bl:'bottom left', br:'bottom right'};
+function notchList(R){ return Object.entries(R.notch || {}).filter(([c,n]) => n && +n.w > 0 && +n.d > 0).map(([c,n]) => {
+  const w = Math.min(+n.w, R.W - 12), d = Math.min(+n.d, R.D - 12), x0 = c[1] === 'r' ? R.W - w : 0, y0 = c[0] === 'b' ? R.D - d : 0; return {c, w, d, x0, y0, x1: x0 + w, y1: y0 + d}; }); }
+function inNotch(x, y, R){ return notchList(R || S.room).some(n => x > n.x0 && x < n.x1 && y > n.y0 && y < n.y1); }
+// ranges of an outside wall that are cut away by notches, as [s0, s1] along the wall
+function extCuts(R, ref){ const out = [];
+  for (const n of notchList(R)){ if (ref === 'top' && n.c[0] === 't') out.push([n.x0, n.x1]); if (ref === 'bottom' && n.c[0] === 'b') out.push([n.x0, n.x1]);
+    if (ref === 'left' && n.c[1] === 'l') out.push([n.y0, n.y1]); if (ref === 'right' && n.c[1] === 'r') out.push([n.y0, n.y1]); }
+  return out; }
+// the floor as rectangles (vertical strips, merged), for the 3D floor and roof
+function bldgRects(R){ const N = notchList(R); if (!N.length) return [{x:0, y:0, w:R.W, d:R.D}];
+  const xs = [...new Set([0, R.W, ...N.flatMap(n => [n.x0, n.x1])])].sort((a,b) => a-b), strips = [];
+  for (let i=1;i<xs.length;i++){ const xa = xs[i-1], xb = xs[i], xm = (xa+xb)/2; if (xb - xa < .01) continue;
+    const top = Math.max(0, ...N.filter(n => n.c[0] === 't' && xm > n.x0 && xm < n.x1).map(n => n.d)), bot = Math.max(0, ...N.filter(n => n.c[0] === 'b' && xm > n.x0 && xm < n.x1).map(n => n.d));
+    const s = {x:xa, y:top, w:xb-xa, d:R.D-top-bot}, p = strips[strips.length-1];
+    if (p && Math.abs(p.y - s.y) < .01 && Math.abs(p.d - s.d) < .01) p.w += s.w; else strips.push(s); }
+  return strips.filter(s => s.d > 0); }
+const floorSqft = R => Math.round(bldgRects(R).reduce((s,r) => s + r.w*r.d, 0) / 144);
+function syncNotch(st){ st = st || S; const R = st.room, T = R.T, H = R.H, keep = {};
+  for (const w of st.walls) if (/^nw-/.test(w.id)) keep[w.id] = w;
+  st.walls = st.walls.filter(w => !/^nw-/.test(w.id));
+  const mk = (id, a, b) => { const o = keep[id] || {}; st.walls.push({...o, id, a, b, t:T, h:'', ext:true, name: o.name || 'Exterior wall'}); };
+  for (const n of notchList(R)){ const top = n.c[0] === 't', right = n.c[1] === 'r';
+    // edge across the building (parallel to x), wall sits inside the cut-out
+    const yE = top ? n.y1 - T/2 : n.y0 + T/2, xa = right ? n.x0 : -T, xb = right ? R.W + T : n.x1;
+    mk(`nw-${n.c}-1`, right ? [xb, yE] : [xa, yE], right ? [xa, yE] : [xb, yE]);
+    // edge along y
+    const xE = right ? n.x0 + T/2 : n.x1 - T/2, ya = top ? -T : n.y0 + T/2, yb = top ? n.y1 - T/2 : R.D + T;
+    mk(`nw-${n.c}-2`, top ? [xE, yb] : [xE, ya], top ? [xE, ya] : [xE, yb]); }
+  // drop doors whose wall is gone
+  R.openings = R.openings.filter(o => ['top','right','bottom','left'].includes(o.wall) || st.walls.some(w => w.id === o.wall)); }
+
+/* ---------- mezzanines (an area of type Mezzanine) ---------- */
+var MEZ_DECK = 12;   // joists and decking
+function mezzes(){ return S.areas.filter(a => a.kind === 'mezz'); }
+function mezH(a){ return +a.mh > 0 ? +a.mh : 108; }
+function mezStair(a){ if (!a.stair || a.stair === 'none') return null; const rise = mezH(a), run = Math.ceil(rise/7.5)*10, sw = 36;
+  if (a.stair === 'bottom') return {x: a.x + a.w/2 - sw/2, y: a.y + a.d, w: sw, d: run, dir:'down'};
+  if (a.stair === 'top') return {x: a.x + a.w/2 - sw/2, y: a.y - run, w: sw, d: run, dir:'up'};
+  if (a.stair === 'left') return {x: a.x - run, y: a.y + a.d/2 - sw/2, w: run, d: sw, dir:'left'};
+  return {x: a.x + a.w, y: a.y + a.d/2 - sw/2, w: run, d: sw, dir:'right'}; }
+function mezPosts(a){ const out = [], nx = Math.max(1, Math.ceil(a.w/144)), ny = Math.max(1, Math.ceil(a.d/144));
+  for (let i=0;i<=nx;i++) for (let j=0;j<=ny;j++) if (i === 0 || j === 0 || i === nx || j === ny) out.push([a.x + Math.min(a.w-2, Math.max(2, a.w*i/nx)), a.y + Math.min(a.d-2, Math.max(2, a.d*j/ny))]);
+  return out; }
+function mezChecks(out){
+  for (const a of mezzes()){ const h = mezH(a), under = h - MEZ_DECK, nm = a.name || 'The mezzanine';
+    if (under < 84) out.push(`${nm}: ${r1(under)}" clear under the deck. Plan on at least 7' (84") if people walk under it.`);
+    if (S.room.H - h < 84) out.push(`${nm}: ${r1(S.room.H - h)}" from the deck to the ceiling. Plan on at least 7' (84") of headroom on top.`);
+    for (const e of S.equip){ if (e.zone || stOf(e) === 'remove') continue; const ov = e.x < a.x + a.w && e.x + e.w > a.x && e.y < a.y + a.d && e.y + e.d > a.y; if (ov && +e.h > under) out.push(`${e.n} is ${r1(e.h)}" tall and sits under ${nm}, which has ${r1(under)}" clear.`); }
+    for (const du of S.ducts){ const r = du.dia/2; if (du.z + r < under || du.z - r > h) continue; for (let i=1;i<du.pts.length;i++){ const p = du.pts[i-1], q = du.pts[i];
+      if (Math.max(p[0],q[0]) > a.x && Math.min(p[0],q[0]) < a.x + a.w && Math.max(p[1],q[1]) > a.y && Math.min(p[1],q[1]) < a.y + a.d){ out.push(`${du.name} at ${du.z}" runs through the deck of ${nm} (${r1(under)}" to ${r1(h)}").`); break; } } }
+    for (const l of S.lines){ if (lowPoint(l) > h || railY(l) < under - 1) continue; const p = pathPts(l); if (p.some(q => q[0] > a.x && q[0] < a.x + a.w && q[1] > a.y && q[1] < a.y + a.d)) out.push(`${l.name} runs at the height of ${nm}'s deck.`); }
+    const st = mezStair(a); if (!st) out.push(`${nm} has no stair. Set which side the stair comes down on.`);
+    else if (st.x < 0 || st.y < 0 || st.x + st.w > S.room.W || st.y + st.d > S.room.D || inNotch(st.x + st.w/2, st.y + st.d/2)) out.push(`The stair for ${nm} runs outside the building. Put it on another side.`); } }
+function shapeChecks(out){
+  for (const e of S.equip){ if (e.zone || stOf(e) === 'remove') continue; for (const n of notchList(S.room)) if (e.x < n.x1 && e.x + e.w > n.x0 && e.y < n.y1 && e.y + e.d > n.y0){ out.push(`${e.n} is partly outside the building, in the ${CORNERS[n.c]} cut-out.`); break; } }
+  mezChecks(out); }
 /* ---------- checks ---------- */
 function checks(){
   const out = [], bad = new Set();
@@ -638,6 +699,7 @@ function checks(){
       if (d < need){ out.push(`${du.name} at ${du.z}" runs through ${s.l.name}${s.l.loaded?' or its hanging '+pn(s.l):''} near (${r1((p[i-1][0]+p[i][0])/2)}, ${r1((p[i-1][1]+p[i][1])/2)}).`); bad.add('d:'+du.id+':'+i); break; }
     }
   }
+  shapeChecks(out);
   return {out, bad};
 }
 
@@ -650,10 +712,11 @@ function aisleCalc(){
   const obs = S.equip.filter(e => !e.zone && e.w>0 && e.d>0 && stOf(e) !== 'remove'), segs = [];
   for (const l of S.lines) if (stOf(l) !== 'remove' && lowPoint(l) < HEADROOM){ const p = pathPts(l); for (let i=1;i<p.length;i++) segs.push([p[i-1],p[i]]); }
   const wsegs = []; for (const w of S.walls){ if (stOf(w) === 'remove') continue; const f = wFrame(S.room, w.id); if (!f) continue; for (const [s0,s1] of wallPieces(S.room, w.id)) wsegs.push([wallP(S.room,f,s0,-f.t/2), wallP(S.room,f,s1,-f.t/2), f.t/2]); }
-  const free = new Uint8Array(nx*ny);
+  const free = new Uint8Array(nx*ny), notched = notchList(S.room).length > 0;
+  for (const a of mezzes()){ for (const [px,py] of mezPosts(a)) obs.push({x:px-2, y:py-2, w:4, d:4}); const st = mezStair(a); if (st) obs.push(st); }
   for (let j=0;j<ny;j++) for (let i=0;i<nx;i++){
     const x = i*GRID, y = j*GRID; let d = Math.min(x, W-x, y, D-y);
-    if (d <= half) continue;
+    if (d <= half || (notched && inNotch(x, y))) continue;
     for (const e of obs){ const dx = Math.max(e.x-x, 0, x-e.x-e.w), dy = Math.max(e.y-y, 0, y-e.y-e.d); d = Math.min(d, Math.hypot(dx,dy)); if (d <= half) break; }
     if (d > half) for (const [a,b] of segs){ d = Math.min(d, pSeg([x,y],a,b) - 1.5); if (d <= half) break; }
     if (d > half) for (const [a,b,h] of wsegs){ d = Math.min(d, pSeg([x,y],a,b) - h); if (d <= half) break; }
@@ -681,6 +744,7 @@ const aisleMsg = A => {
 /* ---------- history ---------- */
 const hist = [JSON.stringify(S)]; let hpos = 0;
 function commit(msg){
+  syncNotch();
   const j = JSON.stringify(S);
   if (j === hist[hpos]) return;
   hist.splice(hpos+1); hist.push(j); hpos = hist.length-1; ver++;
@@ -771,8 +835,14 @@ function planString(){
     const lw = Math.max(nm.length, 10) * fs * .56 + 4, lx = a.x + 3, ly = a.y + 3;
     s += `<text x="${lx+1}" y="${ly+fs}" font-size="${fs}" font-weight="700" fill="${K[1]}" pointer-events="none">${esc(nm)}</text><text x="${lx+1}" y="${ly+fs*2.05}" font-size="${fs*.75}" fill="${K[1]}" pointer-events="none">${sqft(a)} sq ft</text>`;
     s += `<rect class="hit" data-area="${esc(a.id)}" x="${lx}" y="${ly}" width="${Math.min(lw, a.w-4)}" height="${fs*2.4}" fill="transparent"/>`; }
+  if (LAY.areas) for (const a of mezzes()){ s += `<rect x="${a.x}" y="${a.y}" width="${a.w}" height="${a.d}" fill="none" stroke="#6b5b95" stroke-width=".6" stroke-dasharray="6 2 1 2" pointer-events="none"/>`;
+    for (const [px,py] of mezPosts(a)) s += `<rect x="${px-2}" y="${py-2}" width="4" height="4" fill="#6b5b95" pointer-events="none"/>`;
+    const st = mezStair(a); if (st){ const n = Math.max(2, Math.round((st.dir === 'down' || st.dir === 'up' ? st.d : st.w)/10)); let g = `<rect x="${st.x}" y="${st.y}" width="${st.w}" height="${st.d}" fill="${panel}" stroke="#6b5b95" stroke-width=".5"/>`;
+      for (let k=1;k<n;k++) g += st.dir === 'down' || st.dir === 'up' ? `<path d="M${st.x},${st.y + st.d*k/n}h${st.w}" stroke="#6b5b95" stroke-width=".3"/>` : `<path d="M${st.x + st.w*k/n},${st.y}v${st.d}" stroke="#6b5b95" stroke-width=".3"/>`;
+      s += `<g pointer-events="none">${g}<text x="${st.x + st.w/2}" y="${st.y + st.d/2}" font-size="4" fill="#6b5b95" text-anchor="middle" transform="rotate(${st.dir === 'down' || st.dir === 'up' ? -90 : 0} ${st.x + st.w/2} ${st.y + st.d/2})">STAIR</text></g>`; } }
   const segsW = {top:[[0,W]], bottom:[[0,W]], left:[[0,D]], right:[[0,D]]};
-  for (const o of R.openings){ if (!EXT.includes(o.wall)) continue; const out=[]; for (const [p,q] of segsW[o.wall]){ if (o.b<=p||o.a>=q) out.push([p,q]); else { if (o.a>p) out.push([p,o.a]); if (o.b<q) out.push([o.b,q]); } } segsW[o.wall]=out; }
+  for (const o of [...R.openings, ...EXT.flatMap(w => extCuts(R, w).map(([a,b]) => ({wall:w, a, b})))]){ if (!EXT.includes(o.wall)) continue; const out=[]; for (const [p,q] of segsW[o.wall]){ if (o.b<=p||o.a>=q) out.push([p,q]); else { if (o.a>p) out.push([p,o.a]); if (o.b<q) out.push([o.b,q]); } } segsW[o.wall]=out; }
+  for (const n of notchList(R)) s += `<rect x="${n.x0}" y="${n.y0}" width="${n.w}" height="${n.d}" fill="${PP.bgOut || css('--bg')}" pointer-events="none"/><text x="${n.x0 + n.w/2}" y="${n.y0 + n.d/2}" font-size="${Math.max(5, Math.min(9, n.w/8))}" fill="${mute}" text-anchor="middle" pointer-events="none">Outside</text>`;
   const roomSel = sel && sel.k === 'room';
   const r = (x,y,w,h) => `<rect class="hit" data-room="1" x="${x}" y="${y}" width="${w}" height="${h}" fill="${roomSel ? selC : ink}"/>`;
   for (const [p,q] of segsW.top)    s += r(p-(p===0?T:0), -T, q-p+(p===0?T:0)+(q===W?T:0), T);
@@ -1214,13 +1284,17 @@ function inspector(){
       <div class="row">${num('H','Wall height (eave)',R.H,1)}${num('T','Exterior wall thickness',R.T,0.5)}</div>
       <p class="help" style="margin-top:0">Width and depth are the inside dimensions. x is measured from the left wall and y from the top wall of the plan.</p>
       <div class="row">${WALLS.map(w => `<label>Name of the ${w} wall<input type="text" data-wn="${w}" value="${esc(R.wallNames[w]||'')}"></label>`).join('')}</div>
+      <h3 style="margin-top:12px">Shape: corner cut-outs</h3>
+      <p class="help" style="margin-top:0">For an L-shaped building, cut a corner out of the rectangle. Use two or more corners for a T or U shape. The cut edges get exterior walls you can put doors in.</p>
+      ${Object.entries(CORNERS).map(([c, nm]) => `<div class="row"><label>${nm[0].toUpperCase() + nm.slice(1)}, width (x)<input type="number" step="1" min="0" data-notch="${c}:w" value="${(R.notch[c] && +R.notch[c].w) || 0}"></label><label>Depth (y)<input type="number" step="1" min="0" data-notch="${c}:d" value="${(R.notch[c] && +R.notch[c].d) || 0}"></label></div>`).join('')}
+      <p class="help" style="margin-top:0">Floor area: ${floorSqft(R).toLocaleString()} sq ft${mezzes().length ? `, plus ${mezzes().reduce((t,a) => t + sqft(a), 0).toLocaleString()} sq ft of mezzanine` : ''}.</p>
       <h3 style="margin-top:12px">Roof and outside</h3>
       <div class="row"><label>Roof<select data-roof="type">${[['gable','Gable'],['shed','Shed (single slope)'],['flat','Flat'],['none','None']].map(([k,v])=>`<option value="${k}" ${rf.type===k?'selected':''}>${v}</option>`).join('')}</select></label><label>Ridge runs<select data-roof="ridge">${[['auto','Along the long side'],['x','Along x'],['y','Along y']].map(([k,v])=>`<option value="${k}" ${rf.ridge===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
       <div class="row"><label>Pitch (rise in 12)<input type="number" step="0.5" min="0" data-roof="pitch" value="${rf.pitch}"></label><label>Overhang<input type="number" step="1" min="0" data-roof="over" value="${rf.over}"></label></div>
       <div class="row"><label>Siding colour<input type="color" data-f="siding" value="${esc(R.siding)}"></label><label>Roof colour<input type="color" data-f="roofColor" value="${esc(R.roofColor)}"></label></div>
       <p class="help" style="margin-top:0">Set the 3D view to "Outside with roof" to see it.</p>
       <h3 style="margin-top:12px">Rooms</h3>
-      ${S.areas.length ? `<table><tbody>${S.areas.map(a => `<tr><td><button data-pickk="area:${esc(a.id)}" style="min-height:30px">${esc(a.name || AREA[a.kind][0])}</button></td><td class="n">${sqft(a)} sq ft</td></tr>`).join('')}<tr><td><b>Total marked</b></td><td class="n"><b>${S.areas.reduce((s,a)=>s+sqft(a),0)} of ${Math.round(R.W*R.D/144)} sq ft</b></td></tr></tbody></table>` : '<p class="help">None yet. Use the Room tool (O) to mark one.</p>'}
+      ${S.areas.length ? `<table><tbody>${S.areas.map(a => `<tr><td><button data-pickk="area:${esc(a.id)}" style="min-height:30px">${esc(a.name || AREA[a.kind][0])}</button></td><td class="n">${sqft(a)} sq ft</td></tr>`).join('')}<tr><td><b>Total marked</b></td><td class="n"><b>${S.areas.filter(a => a.kind !== 'mezz').reduce((s,a)=>s+sqft(a),0)} of ${floorSqft(R)} sq ft</b></td></tr></tbody></table>` : '<p class="help">None yet. Use the Room tool (O) to mark one.</p>'}
       <h3 style="margin-top:12px">Doors and openings</h3>
       ${R.openings.length ? `<table><tbody>${R.openings.map(op => `<tr><td><button data-pick="${esc(op.id)}" style="min-height:30px">${esc(op.label || OPTYPE[op.type])}</button></td><td class="n">${esc(wallLabel(op.wall))}, ${r1(op.b-op.a)}"</td></tr>`).join('')}</tbody></table>` : '<p class="help">None yet.</p>'}
       <div class="btns">${WALLS.map(w => `<button data-addop="${w}">Add on ${esc(wn(w))}</button>`).join('')}</div>
@@ -1229,7 +1303,7 @@ function inspector(){
   }
   if (sel.k==='wall'){
     const w = o, f = wFrame(S.room, w.id), ops = S.room.openings.filter(x => x.wall === w.id);
-    insp.innerHTML = `<h3>${esc(wallLabel(w.id))}</h3>
+    insp.innerHTML = `<h3>${esc(wallLabel(w.id))}</h3>${w.ext ? '<p class="help" style="margin-top:0">This wall is an edge of a corner cut-out. Change it with the cut-out sizes on the building; moving or deleting it here does not stick.</p>' : ''}
       <div class="row"><label>Name<input type="text" data-f="name" value="${esc(w.name||'')}" placeholder="${esc(wallLabel(w.id))}"></label>${statusSel(w)}</div>
       <div class="count"><div class="big">${r1(f.len)}"</div><div style="font-size:13px">${ftIn(f.len)} long, centerline to centerline.</div></div>
       <div class="row">${num('t','Thickness',w.t||4.5,0.25)}<label>Height<input type="number" step="1" data-f="h" value="${w.h===''||w.h==null?'':w.h}" placeholder="full, ${S.room.H}&quot;"></label></div>
@@ -1247,6 +1321,8 @@ function inspector(){
     insp.innerHTML = `<h3>${esc(ar.name || K[0])}</h3>
       <div class="row"><label>Name<input type="text" data-f="name" value="${esc(ar.name||'')}" placeholder="${esc(K[0])}"></label><label>Type<select data-f="kind">${Object.entries(AREA).map(([k,v])=>`<option value="${k}" ${ar.kind===k?'selected':''}>${v[0]}</option>`).join('')}</select></label></div>
       <div class="count"><div class="big">${sqft(ar)} sq ft</div><div style="font-size:13px">${r1(ar.w)}" × ${r1(ar.d)}" (${ftIn(ar.w)} × ${ftIn(ar.d)})</div></div>
+      ${ar.kind === 'mezz' ? `<div class="row">${num('mh','Deck height (top of floor)',mezH(ar),1)}<label>Stair comes down on<select data-f="stair">${[['bottom','Bottom side'],['top','Top side'],['left','Left side'],['right','Right side'],['none','No stair yet']].map(([k,v]) => `<option value="${k}" ${(ar.stair||'none')===k?'selected':''}>${v}</option>`).join('')}</select></label></div>
+      <p class="help" style="margin-top:0">${r1(mezH(ar) - MEZ_DECK)}" clear under the ${MEZ_DECK}" deck, ${r1(S.room.H - mezH(ar))}" above it to the eave.${mezStair(ar) ? ` The stair is 36" wide and runs ${r1(mezStair(ar).dir === 'down' || mezStair(ar).dir === 'up' ? mezStair(ar).d : mezStair(ar).w)}" out from the edge.` : ''} Posts are shown about every 12'; the real spacing comes from the mezzanine supplier or engineer.</p>` : ''}
       <div class="row">${num('x','x',ar.x)}${num('y','y',ar.y)}</div>
       <div class="row">${num('w','Width along x',ar.w)}${num('d','Depth along y',ar.d)}</div>
       ${btns('<button data-a="walls">Build walls around it</button>')}
@@ -1526,6 +1602,8 @@ function dcSection(){
 }
 insp.addEventListener('change', ev => {
   const t = ev.target, o = selObj(); if (!o) return;
+  if (t.dataset.notch){ const [c, k] = t.dataset.notch.split(':'), v = parseFloat(t.value); if (!(v >= 0)) return; S.room.notch[c] = S.room.notch[c] || {w:0, d:0}; S.room.notch[c][k] = v; if (!(+S.room.notch[c].w > 0 && +S.room.notch[c].d > 0) && v === 0) delete S.room.notch[c];
+    commit(+(S.room.notch[c]||{}).w > 0 && +(S.room.notch[c]||{}).d > 0 ? `Cut the ${CORNERS[c]} corner out of the building. Its edges are now exterior walls.` : undefined); return; }
   if (t.dataset.wn){ S.room.wallNames[t.dataset.wn] = t.value; commit(); return; }
   if (t.dataset.roof){ const k = t.dataset.roof; if (t.type === 'number'){ const v = parseFloat(t.value); if (!(v >= 0)) return; S.room.roof[k] = v; } else S.room.roof[k] = t.value; commit(); return; }
   if (sel.k === 'room' && t.dataset.f){ if (t.type === 'color'){ o[t.dataset.f] = t.value; commit(); return; } const v = parseFloat(t.value); if (!(v > 0)) return; o[t.dataset.f] = v; commit('Building changed.'); return; }
@@ -1546,7 +1624,7 @@ insp.addEventListener('change', ev => {
     else if (t.type==='number'){
       if ((f==='startZ' || f==='endZ') && t.value.trim()===''){ o[f] = ''; }
       else { const v = parseFloat(t.value); if (!isFinite(v)) return;
-        if (['w','d','h','clr','hz','hzF','price','hp','ea','ekw','svcA','spaces','watts','air','cfm90','psi','airMainFt','cfm','dutyP'].includes(f)) o[f] = Math.max(0, v);
+        if (['w','d','h','clr','hz','hzF','price','hp','ea','ekw','svcA','spaces','watts','air','cfm90','psi','airMainFt','cfm','dutyP','mh'].includes(f)) o[f] = Math.max(0, v);
         else if (['pitch','dia','fs','partLen','partW','railH','oc','run'].includes(f)){ if (!(v > 0)) return; o[f] = v; }
         else if (['drop','cycle','dwellReq'].includes(f)){ o[f] = Math.max(0, v); }
         else o[f] = v; } }
@@ -1893,7 +1971,7 @@ function takeoff(){
   const add = (cat, key, n, u, q, note) => { if (!(q > 0)) return; const k = cat + '|' + key; const x = L.get(k); if (x) x.q += q; else L.set(k, {cat, key, n, u, q, note: note || ''}); };
   const R = S.room;
   // inside walls
-  for (const w of S.walls){ if (stOf(w) !== 'new') continue; const f = wFrame(R, w.id); if (!f) continue;
+  for (const w of S.walls){ if (stOf(w) !== 'new' || w.ext) continue; const f = wFrame(R, w.id); if (!f) continue;
     const H = +w.h > 0 ? +w.h : R.H, len = f.len, lum = (+w.t || 4.5) >= 6 ? '2x6' : '2x4', oc = +w.oc > 0 ? +w.oc : 16;
     const ops = R.openings.filter(o => o.wall === w.id && o.type !== 'none'), openW = ops.reduce((s,o) => s + (o.b - o.a), 0);
     const studs = Math.max(2, Math.ceil(len/oc) + 1 - Math.floor(openW/oc) + 4*ops.length + 2);
@@ -2029,7 +2107,7 @@ function dxf(st){
   g(0,'ENDTAB'); g(0,'ENDSEC');
   g(0,'SECTION'); g(2,'ENTITIES');
   const segsW = {top:[[0,W]], bottom:[[0,W]], left:[[0,D]], right:[[0,D]]};
-  for (const o of st.room.openings){ if (!EXT.includes(o.wall)) continue; const o2=[]; for (const [p,q] of segsW[o.wall]){ if (o.b<=p||o.a>=q) o2.push([p,q]); else { if (o.a>p) o2.push([p,o.a]); if (o.b<q) o2.push([o.b,q]); } } segsW[o.wall]=o2; }
+  for (const o of [...st.room.openings, ...EXT.flatMap(w => extCuts(st.room, w).map(([a,b]) => ({wall:w, a, b})))]){ if (!EXT.includes(o.wall)) continue; const o2=[]; for (const [p,q] of segsW[o.wall]){ if (o.b<=p||o.a>=q) o2.push([p,q]); else { if (o.a>p) o2.push([p,o.a]); if (o.b<q) o2.push([o.b,q]); } } segsW[o.wall]=o2; }
   for (const [p,q] of segsW.top)    rect('WALLS', p-(p===0?T:0), -T, q-p+(p===0?T:0)+(q===W?T:0), T);
   for (const [p,q] of segsW.bottom) rect('WALLS', p-(p===0?T:0), D, q-p+(p===0?T:0)+(q===W?T:0), T);
   for (const [p,q] of segsW.left)   rect('WALLS', -T, p, T, q-p);
@@ -2126,7 +2204,7 @@ $('lname').addEventListener('change', e => { S.name = e.target.value.trim(); com
 const loadImg = src => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; });
 async function planPNG(){
   const keep = sel, keepAisle = showAisle; sel = null; showAisle = true;
-  printPal = {ink:'#2b2926', mute:'#5c5852', txt:'#111111', panel:'#ffffff'};
+  printPal = {ink:'#2b2926', mute:'#5c5852', txt:'#111111', panel:'#ffffff', bgOut:'#ececec'};
   let inner; try { inner = planString(); } finally { printPal = null; sel = keep; showAisle = keepAisle; }
   const k = Math.min(8, 3200/VB0.w), svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VB0.x} ${VB0.y} ${VB0.w} ${VB0.h}" width="${VB0.w*k}" height="${VB0.h*k}" font-family="Helvetica, Arial, sans-serif"><rect x="${VB0.x}" y="${VB0.y}" width="${VB0.w}" height="${VB0.h}" fill="#ffffff"/>${inner}</svg>`;
   const im = await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr));
@@ -2299,19 +2377,31 @@ function build3d(){
   while (dyn.children.length){ const o = dyn.children.pop(); o.geometry && o.geometry.dispose(); }
   const R = S.room, W = R.W, D = R.D, T = R.T, mat = c => new THREE.MeshLambertMaterial({color:c});
   const add = (geo,m,x,y,z) => { const o = new THREE.Mesh(geo,m); o.position.set(x,y,z); o.userData.tag = TAG; dyn.add(o); return o; };
-  TAG = null; add(new THREE.BoxGeometry(W,1,D), mat(0xa9a6a0), W/2,-0.5,D/2);
+  TAG = null; for (const q of bldgRects(R)) add(new THREE.BoxGeometry(q.w,1,q.d), mat(0xa9a6a0), q.x+q.w/2,-0.5,q.y+q.d/2);
   const mode = $('wallMode') ? $('wallMode').value : 'cut', cutH = 48;
   // a box laid along a wall frame: s along the wall, n across it, y up
   const wbox = (f, s0, s1, n, y0, y1, thick, m) => { if (s1 - s0 < .05 || y1 - y0 < .05) return; const c = wallP(R, f, (s0+s1)/2, n), o = add(new THREE.BoxGeometry(s1-s0, y1-y0, thick), m, c[0], (y0+y1)/2, c[1]); o.rotation.y = -Math.atan2(f.u[1], f.u[0]); return o; };
   const wallSolid = (ref, m, hTop, ext) => { const f = wFrame(R, ref); if (!f) return; const top = mode === 'cut' ? Math.min(cutH, hTop) : hTop, ops = R.openings.filter(o => o.wall === ref).sort((x,y) => x.a - y.a);
     // exterior corners: stretch top/bottom walls across the corner posts
-    const s0 = ext && (ref==='top'||ref==='bottom') ? -f.t : 0, s1 = ext && (ref==='top'||ref==='bottom') ? f.len + f.t : f.len;
+    const cuts = ext ? extCuts(R, ref) : [], allOps = [...ops, ...cuts.map(([a,b]) => ({a, b, sill:0, h:1e6}))].sort((x,y) => x.a - y.a);
+    const s0 = ext && (ref==='top'||ref==='bottom') && !cuts.some(c => c[0] <= 0) ? -f.t : 0, s1 = ext && (ref==='top'||ref==='bottom') && !cuts.some(c => c[1] >= f.len) ? f.len + f.t : f.len;
     let cur = s0;
-    for (const o of ops){ wbox(f, cur, o.a, -f.t/2, 0, top, f.t, m); if (o.sill > 0) wbox(f, o.a, o.b, -f.t/2, 0, Math.min(o.sill, top), f.t, m); const head = (o.sill||0) + (o.h||80); if (head < top) wbox(f, o.a, o.b, -f.t/2, head, top, f.t, m); cur = Math.max(cur, o.b); }
+    for (const o of allOps){ wbox(f, cur, o.a, -f.t/2, 0, top, f.t, m); if (o.sill > 0) wbox(f, o.a, o.b, -f.t/2, 0, Math.min(o.sill, top), f.t, m); const head = (o.sill||0) + (o.h||80); if (head < top) wbox(f, o.a, o.b, -f.t/2, head, top, f.t, m); cur = Math.max(cur, o.b); }
     wbox(f, cur, s1, -f.t/2, 0, top, f.t, m); };
   TAG = {k:'room'}; const extM = mat(mode === 'cut' ? 0xd8c7a3 : new THREE.Color(R.siding || '#c9c2b4'));
   for (const w of EXT) wallSolid(w, extM, R.H, true);
-  for (const w of S.walls){ TAG = {k:'wall', id:w.id}; wallSolid(w.id, mat(0xe8e2d6), +w.h > 0 ? +w.h : R.H, false); }
+  for (const w of S.walls){ TAG = {k:'wall', id:w.id}; wallSolid(w.id, w.ext ? extM : mat(0xe8e2d6), +w.h > 0 ? +w.h : R.H, false); }
+  // mezzanines: deck, posts, guard rail, stair
+  for (const a of mezzes()){ TAG = {k:'area', id:a.id}; const h = mezH(a), dm = mat(0x8c7f6a), pm = mat(0x5f6368);
+    add(new THREE.BoxGeometry(a.w, MEZ_DECK, a.d), dm, a.x+a.w/2, h - MEZ_DECK/2, a.y+a.d/2);
+    for (const [px,py] of mezPosts(a)) add(new THREE.BoxGeometry(4, h - MEZ_DECK, 4), pm, px, (h - MEZ_DECK)/2, py);
+    const st = mezStair(a), gap = st ? a.stair : '';
+    for (const [side, x0, y0, x1, y1] of [['top',a.x,a.y,a.x+a.w,a.y],['bottom',a.x,a.y+a.d,a.x+a.w,a.y+a.d],['left',a.x,a.y,a.x,a.y+a.d],['right',a.x+a.w,a.y,a.x+a.w,a.y+a.d]]){
+      const len = Math.hypot(x1-x0, y1-y0), horiz = y0 === y1;
+      for (const [yy, th] of [[h+42, 2],[h+21, 1.5]]){ if (side === gap){ const half = (len - 36)/2; if (half > 1){ add(new THREE.BoxGeometry(horiz?half:th, th, horiz?th:half), pm, horiz ? x0+half/2 : x0, yy, horiz ? y0 : y0+half/2); add(new THREE.BoxGeometry(horiz?half:th, th, horiz?th:half), pm, horiz ? x1-half/2 : x0, yy, horiz ? y0 : y1-half/2); } }
+        else add(new THREE.BoxGeometry(horiz?len:th, th, horiz?th:len), pm, (x0+x1)/2, yy, (y0+y1)/2); } }
+    if (st){ const run = st.dir === 'down' || st.dir === 'up' ? st.d : st.w, g = new THREE.BoxGeometry(st.dir === 'left' || st.dir === 'right' ? Math.hypot(run, h) : st.w, 3, st.dir === 'left' || st.dir === 'right' ? st.d : Math.hypot(run, h)), o = add(g, dm, st.x+st.w/2, h/2, st.y+st.d/2), ang = Math.atan2(h, run);
+      if (st.dir === 'down') o.rotation.x = ang; else if (st.dir === 'up') o.rotation.x = -ang; else if (st.dir === 'right') o.rotation.z = -ang; else o.rotation.z = ang; } }
   // room floors tinted by type
   TAG = null; for (const ar of S.areas){ const K = AREA[ar.kind] || AREA.other; TAG = {k:'area', id:ar.id}; add(new THREE.BoxGeometry(ar.w, .3, ar.d), new THREE.MeshBasicMaterial({color:new THREE.Color(K[1]), transparent:true, opacity:.16}), ar.x+ar.w/2, .16, ar.y+ar.d/2); }
   for (const o of R.openings){
@@ -2329,9 +2419,10 @@ function build3d(){
   // roof
   if (mode === 'roof' && R.roof && R.roof.type !== 'none'){
     TAG = {k:'room'};
+    for (const q of bldgRects(R)){ const W = q.w, D = q.d;
     const rf = R.roof, p = (+rf.pitch || 0)/12, ov = +rf.over || 0, along = rf.ridge === 'x' || (rf.ridge !== 'y' && W >= D);
     const L = (along ? W : D) + 2*T, Wd = (along ? D : W) + 2*T, H0 = R.H, rm = mat(new THREE.Color(R.roofColor || '#5b6066')), gm = extM, th = 4;
-    const M = new THREE.Matrix4(); if (!along) M.makeTranslation(-T, 0, D + T).multiply(new THREE.Matrix4().makeRotationY(Math.PI/2)); else M.makeTranslation(-T, 0, -T);
+    const M = new THREE.Matrix4().makeTranslation(q.x, 0, q.y); if (!along) M.multiply(new THREE.Matrix4().makeTranslation(-T, 0, D + T).multiply(new THREE.Matrix4().makeRotationY(Math.PI/2))); else M.multiply(new THREE.Matrix4().makeTranslation(-T, 0, -T));
     const put = o => { o.applyMatrix4(M); return o; };
     const slab = (z0, z1, y0, y1) => { const dz = z1 - z0, dy = y1 - y0, len = Math.hypot(dz, dy), o = add(new THREE.BoxGeometry(L + 2*ov, th, len), rm, L/2, (y0+y1)/2 + th/2, (z0+z1)/2); o.rotation.x = -Math.atan2(dy, dz); put(o); };
     const tri = (x, pts) => { const sh = new THREE.Shape(); sh.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) sh.lineTo(q[0], q[1]); sh.lineTo(pts[0][0], pts[0][1]);
@@ -2342,6 +2433,7 @@ function build3d(){
     else if (rf.type === 'shed'){ const rise = Wd*p; slab(-ov, Wd + ov, H0 - ov*p, H0 + rise + ov*p);
       if (rise > .5){ tri(T, [[0,H0],[Wd,H0],[Wd,H0+rise]]); tri(L, [[0,H0],[Wd,H0],[Wd,H0+rise]]); } }
     else { const o = add(new THREE.BoxGeometry(L + 2*ov, 6, Wd + 2*ov), rm, L/2, H0 + 3, Wd/2); put(o); }
+    }
   }
   TAG = null;
   for (const e of S.equip){
